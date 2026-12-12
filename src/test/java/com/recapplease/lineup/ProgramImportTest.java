@@ -107,10 +107,10 @@ class ProgramImportTest {
 
     @Test
     void invalidStageRowNamesTheStagesFile() throws Exception {
-        upload(organizer(), STAGES + "Bar,ACTIVITY,43.9,28.6,10,\n", SLOTS_HEADER + GOOD_ROW)
+        upload(organizer(), STAGES + "Bar,FOOD_COURT,43.9,28.6,10,\n", SLOTS_HEADER + GOOD_ROW)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error")
-                        .value("stages.csv line 4: unknown type 'ACTIVITY' (use STAGE or SPONSOR_ZONE)"));
+                        .value("stages.csv line 4: unknown type 'FOOD_COURT' (use STAGE, SPONSOR_ZONE or ACTIVITY)"));
 
         assertSeedIntact();
     }

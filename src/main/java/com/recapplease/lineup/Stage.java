@@ -6,8 +6,10 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
+import java.time.LocalTime;
 import org.hibernate.annotations.ColumnDefault;
 
+/** A place on the festival map: a stage, a sponsor zone or an activation (M1). */
 @Entity
 public class Stage {
 
@@ -30,6 +32,18 @@ public class Stage {
     private int radiusMeters;
     private String sponsor;
 
+    @Column(length = 500)
+    private String description;
+    /** BP tokens a check-in here gives (M4); null or 0 gives none. */
+    private Integer tokens;
+    /** Daily opening hours on the festival clock; both null = always open. closesAt may be after midnight. */
+    private LocalTime opensAt;
+    private LocalTime closesAt;
+    /** Inactive places stay in the admin, hidden from fans. */
+    @Column(nullable = false)
+    @ColumnDefault("true")
+    private boolean active = true;
+
     protected Stage() {
     }
 
@@ -46,6 +60,34 @@ public class Stage {
         this.sponsor = sponsor;
     }
 
+    /** Everything an organizer edits on the map. */
+    public void update(PlaceRequest place) {
+        this.name = place.name().strip();
+        this.type = place.type();
+        this.lat = place.lat();
+        this.lng = place.lng();
+        this.radiusMeters = place.radiusMeters();
+        this.sponsor = blankToNull(place.sponsor());
+        this.description = blankToNull(place.description());
+        this.tokens = place.tokens();
+        this.opensAt = place.opensAtTime();
+        this.closesAt = place.closesAtTime();
+        this.active = place.active() == null || place.active();
+    }
+
+    /** The optional columns of stages.csv: description, tokens, hours, active. */
+    void details(String description, Integer tokens, LocalTime opensAt, LocalTime closesAt, boolean active) {
+        this.description = description;
+        this.tokens = tokens;
+        this.opensAt = opensAt;
+        this.closesAt = closesAt;
+        this.active = active;
+    }
+
+    private static String blankToNull(String text) {
+        return text == null || text.isBlank() ? null : text.strip();
+    }
+
     public Long getId() { return id; }
     public String getName() { return name; }
     public StageType getType() { return type; }
@@ -53,4 +95,9 @@ public class Stage {
     public double getLng() { return lng; }
     public int getRadiusMeters() { return radiusMeters; }
     public String getSponsor() { return sponsor; }
+    public String getDescription() { return description; }
+    public Integer getTokens() { return tokens; }
+    public LocalTime getOpensAt() { return opensAt; }
+    public LocalTime getClosesAt() { return closesAt; }
+    public boolean isActive() { return active; }
 }

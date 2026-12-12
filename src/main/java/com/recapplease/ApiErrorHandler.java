@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.ErrorResponse;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
@@ -58,7 +59,10 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(Exception e, Object body, HttpHeaders headers,
             HttpStatusCode status, WebRequest request) {
-        String message = body instanceof ProblemDetail problem ? problem.getDetail()
+        // A failed @Valid says which field and why ("radiusMeters must be less than or equal to 500")
+        String message = e instanceof MethodArgumentNotValidException invalid && invalid.getFieldError() != null
+                ? invalid.getFieldError().getField() + " " + invalid.getFieldError().getDefaultMessage()
+                : body instanceof ProblemDetail problem ? problem.getDetail()
                 : e instanceof ErrorResponse response ? response.getBody().getDetail()
                 : null;
         if (message == null) {
