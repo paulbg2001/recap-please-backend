@@ -2,8 +2,12 @@ package com.recapplease.matching;
 
 import com.recapplease.lineup.Slot;
 import com.recapplease.lineup.SlotView;
+import com.recapplease.lineup.StageType;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -11,7 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Places photos on the festival program by capture time and, when available, GPS. */
-final class PhotoMatcher {
+public final class PhotoMatcher {
 
     /** Fans arrive early and stay for the last song: widen each set by this much. */
     static final Duration GRACE = Duration.ofMinutes(15);
@@ -19,28 +23,37 @@ final class PhotoMatcher {
     static final int MIN_CONCERT_MINUTES = 20;
 
     private final List<Slot> slots;
+    private final ZoneId festivalZone;
 
-    PhotoMatcher(List<Slot> slots) {
-        this.slots = slots;
+    /** Sponsor zones are not concerts: their slots are left out. */
+    public PhotoMatcher(List<Slot> slots, ZoneId festivalZone) {
+        this.slots = slots.stream()
+                .filter(s -> s.getStage().getType() == StageType.STAGE)
+                .sorted(Comparator.comparing(Slot::getStartsAt).thenComparing(Slot::getId))
+                .toList();
+        this.festivalZone = festivalZone;
     }
 
-    MatchResult match(List<PhotoPoint> photos) {
+    public MatchResult match(List<PhotoPoint> photos) {
         List<PhotoMatch> matches = photos.stream().map(this::matchOne).toList();
-        return new MatchResult(matches, concertsSeen(photos, matches));
+        return new MatchResult(matches, concertsFrom(photos, matches, Map.of()));
     }
 
     PhotoMatch matchOne(PhotoPoint photo) {
-        if (photo.takenAt() == null) {
+        LocalDateTime at = festivalTime(photo);
+        if (at == null) {
             return new PhotoMatch(photo.id(), MatchStatus.NO_TIME, null, List.of(), null);
         }
-        List<Slot> playing = slots.stream().filter(s -> isPlaying(s, photo.takenAt())).toList();
+        List<Slot> playing = slots.stream().filter(s -> isPlaying(s, at)).toList();
         List<SlotView> candidates = playing.stream().map(SlotView::of).toList();
         if (playing.isEmpty()) {
             return new PhotoMatch(photo.id(), MatchStatus.NO_SET_AT_THAT_TIME, null, candidates, null);
         }
         if (photo.hasGps()) {
+            // Between two sets on the same stage both are "playing": take the one closer in time
             Slot nearest = playing.stream()
-                    .min(Comparator.comparingDouble(s -> distanceTo(s, photo)))
+                    .min(Comparator.<Slot>comparingDouble(s -> distanceTo(s, photo))
+                            .thenComparing(s -> timeOutside(s, at)))
                     .orElseThrow();
             int meters = (int) Math.round(distanceTo(nearest, photo));
             if (meters <= nearest.getStage().getRadiusMeters()) {
@@ -54,8 +67,67 @@ final class PhotoMatcher {
         return new PhotoMatch(photo.id(), MatchStatus.AMBIGUOUS, null, candidates, null);
     }
 
+    /**
+     * Groups photos per set; time at a set spans its first to last photo.
+     *
+     * @param matches one per photo, in the same order, as returned by {@link #match}
+     * @param choices photo id to slot id, for AMBIGUOUS photos; anything but a candidate is ignored
+     */
+    public List<Concert> concertsFrom(List<PhotoPoint> photos, List<PhotoMatch> matches, Map<String, Long> choices) {
+        Map<Long, SlotView> slotsById = new LinkedHashMap<>();
+        Map<Long, List<LocalDateTime>> timesBySlot = new LinkedHashMap<>();
+        for (int i = 0; i < matches.size(); i++) {
+            SlotView slot = slotOf(matches.get(i), choices);
+            if (slot == null) {
+                continue;
+            }
+            slotsById.putIfAbsent(slot.id(), slot);
+            timesBySlot.computeIfAbsent(slot.id(), id -> new ArrayList<>()).add(festivalTime(photos.get(i)));
+        }
+        return slotsById.values().stream()
+                .map(slot -> concert(slot, timesBySlot.get(slot.id())))
+                .sorted(Comparator.comparing((Concert c) -> c.slot().startsAt()).thenComparing(c -> c.slot().id()))
+                .toList();
+    }
+
+    private static SlotView slotOf(PhotoMatch match, Map<String, Long> choices) {
+        if (match.status() != MatchStatus.AMBIGUOUS) {
+            return match.slot();
+        }
+        Long chosen = choices.get(match.photoId());
+        return match.candidates().stream().filter(c -> c.id().equals(chosen)).findFirst().orElse(null);
+    }
+
+    private static Concert concert(SlotView slot, List<LocalDateTime> times) {
+        LocalDateTime first = times.stream().min(LocalDateTime::compareTo).orElseThrow();
+        LocalDateTime last = times.stream().max(LocalDateTime::compareTo).orElseThrow();
+        int minutes = (int) Math.max(MIN_CONCERT_MINUTES, Duration.between(first, last).toMinutes());
+        return new Concert(slot, times.size(), minutes, first, last);
+    }
+
+    /** The photo's time on the festival clock: tourists' phones may still be on their home time zone. */
+    LocalDateTime festivalTime(PhotoPoint photo) {
+        if (photo.takenAt() == null || photo.offset() == null) {
+            return photo.takenAt();
+        }
+        try {
+            return LocalDateTime.ofInstant(photo.takenAt().toInstant(ZoneOffset.of(photo.offset())), festivalZone);
+        } catch (DateTimeException e) {
+            // Some cameras write a blank or broken offset: same as none
+            return photo.takenAt();
+        }
+    }
+
     private static boolean isPlaying(Slot slot, LocalDateTime at) {
         return !at.isBefore(slot.getStartsAt().minus(GRACE)) && !at.isAfter(slot.getEndsAt().plus(GRACE));
+    }
+
+    /** Zero during the set, otherwise how long before it or after it. */
+    private static Duration timeOutside(Slot slot, LocalDateTime at) {
+        if (at.isBefore(slot.getStartsAt())) {
+            return Duration.between(at, slot.getStartsAt());
+        }
+        return at.isAfter(slot.getEndsAt()) ? Duration.between(slot.getEndsAt(), at) : Duration.ZERO;
     }
 
     private static double distanceTo(Slot slot, PhotoPoint photo) {
@@ -70,29 +142,5 @@ final class PhotoMatcher {
                 + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
                 * Math.sin(dLng / 2) * Math.sin(dLng / 2);
         return 2 * earthRadius * Math.asin(Math.sqrt(a));
-    }
-
-    /** Groups matched photos per set; time at a set spans its first to last photo. */
-    private static List<ConcertSeen> concertsSeen(List<PhotoPoint> photos, List<PhotoMatch> matches) {
-        Map<Long, SlotView> slotsById = new LinkedHashMap<>();
-        Map<Long, List<LocalDateTime>> timesBySlot = new LinkedHashMap<>();
-        for (int i = 0; i < matches.size(); i++) {
-            SlotView slot = matches.get(i).slot();
-            if (slot == null) {
-                continue;
-            }
-            slotsById.putIfAbsent(slot.id(), slot);
-            timesBySlot.computeIfAbsent(slot.id(), id -> new ArrayList<>()).add(photos.get(i).takenAt());
-        }
-        return slotsById.values().stream()
-                .map(slot -> {
-                    List<LocalDateTime> times = timesBySlot.get(slot.id());
-                    LocalDateTime first = times.stream().min(LocalDateTime::compareTo).orElseThrow();
-                    LocalDateTime last = times.stream().max(LocalDateTime::compareTo).orElseThrow();
-                    int minutes = (int) Math.max(MIN_CONCERT_MINUTES, Duration.between(first, last).toMinutes());
-                    return new ConcertSeen(slot, times.size(), minutes);
-                })
-                .sorted(Comparator.comparing(c -> c.slot().startsAt()))
-                .toList();
     }
 }
