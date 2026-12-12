@@ -1,0 +1,30 @@
+package com.recapplease.lineup;
+
+import java.util.List;
+import org.springframework.data.domain.Sort;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api")
+class LineupController {
+
+    private final StageRepository stages;
+    private final SlotRepository slots;
+
+    LineupController(StageRepository stages, SlotRepository slots) {
+        this.stages = stages;
+        this.slots = slots;
+    }
+
+    @GetMapping("/stages")
+    List<StageView> stages() {
+        return stages.findAll(Sort.by("id")).stream().map(StageView::of).toList();
+    }
+
+    @GetMapping("/lineup")
+    List<SlotView> lineup() {
+        return slots.findAll(Sort.by("startsAt", "id")).stream().map(SlotView::of).toList();
+    }
+}

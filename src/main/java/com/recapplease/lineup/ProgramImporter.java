@@ -1,0 +1,31 @@
+package com.recapplease.lineup;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Replaces the whole program: either both files are applied or nothing changes. */
+@Service
+public class ProgramImporter {
+
+    public record Imported(int stages, int slots) {
+    }
+
+    private final StageRepository stages;
+    private final SlotRepository slots;
+
+    ProgramImporter(StageRepository stages, SlotRepository slots) {
+        this.stages = stages;
+        this.slots = slots;
+    }
+
+    @Transactional
+    public Imported replace(byte[] stagesCsv, byte[] slotsCsv) {
+        // Validate everything before the first change
+        ProgramCsv.Program program = ProgramCsv.parse(stagesCsv, slotsCsv);
+        slots.deleteAllInBatch();
+        stages.deleteAllInBatch();
+        stages.saveAll(program.stages());
+        slots.saveAll(program.slots());
+        return new Imported(program.stages().size(), program.slots().size());
+    }
+}

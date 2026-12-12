@@ -3,6 +3,7 @@ package com.recapplease.matching;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.recapplease.lineup.Slot;
+import com.recapplease.lineup.SlotView;
 import com.recapplease.lineup.Stage;
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
