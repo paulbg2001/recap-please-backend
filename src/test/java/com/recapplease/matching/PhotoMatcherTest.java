@@ -94,6 +94,27 @@ class PhotoMatcherTest {
     }
 
     @Test
+    void aVideoCountsForItsWholeDuration() {
+        // A 35-minute video from 21:05, plus a photo at 21:20: the fan was at set A from 21:05 to 21:40
+        MatchResult result = matcher.match(List.of(
+                new PhotoPoint("v", NIGHT.withHour(21).withMinute(5), null, 43.9505, 28.6365, 35 * 60),
+                photo("p", NIGHT.withHour(21).withMinute(20), 43.9505, 28.6365)));
+
+        assertThat(result.concerts()).hasSize(1);
+        assertThat(result.concerts().getFirst().photos()).isEqualTo(2);
+        assertThat(result.concerts().getFirst().minutes()).isEqualTo(35);
+        assertThat(result.concerts().getFirst().lastPhotoAt()).isEqualTo(NIGHT.withHour(21).withMinute(40));
+    }
+
+    @Test
+    void aShortVideoStillCountsAsAConcert() {
+        MatchResult result = matcher.match(List.of(
+                new PhotoPoint("v", NIGHT.withHour(21).withMinute(5), null, 43.9505, 28.6365, 40)));
+
+        assertThat(result.concerts().getFirst().minutes()).isEqualTo(PhotoMatcher.MIN_CONCERT_MINUTES);
+    }
+
+    @Test
     void phoneOnLondonTimeIsMovedToFestivalTime() {
         Slot late = slot(12, "Late", main, NIGHT.plusDays(1).withMinute(10), NIGHT.plusDays(1).withHour(1));
         PhotoMatcher lateMatcher = new PhotoMatcher(List.of(a, late), BUCHAREST);
