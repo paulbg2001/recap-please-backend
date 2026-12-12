@@ -39,6 +39,7 @@ class SavedRecap implements Persistable<String> {
     @Column(nullable = false, length = Length.LONG32)
     private String payload;
 
+    /** The subject of the token it was made with: a demo account or a guest. Null when simulated. */
     private String accountId;
 
     /** Makes save() insert, so that an id already in use fails instead of overwriting that recap. */
@@ -71,6 +72,8 @@ class SavedRecap implements Persistable<String> {
     @PostLoad
     @PostPersist
     void markSaved() { unsaved = false; }
+
+    boolean isOwnedBy(String user) { return accountId != null && accountId.equals(user); }
 
     String getPayload() { return payload; }
 }

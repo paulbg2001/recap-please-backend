@@ -1,5 +1,7 @@
 package com.recapplease.share;
 
+import static com.recapplease.auth.TestUsers.fan;
+import static com.recapplease.auth.TestUsers.organizer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
@@ -41,6 +43,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -49,7 +52,6 @@ import org.springframework.test.web.servlet.ResultActions;
 /** On a real port too, because only the real server applies the multipart limits. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.datasource.url=jdbc:h2:mem:share-test;DB_CLOSE_DELAY=-1",
-    "app.admin-token=test-token",
     "app.backend-url=https://api.example/",
     "app.web-url=https://web.example",
     "festival.name=Rock & \"Roll\" <b>",
@@ -66,6 +68,8 @@ class ShareApiTest {
     JdbcTemplate jdbc;
     @MockitoSpyBean
     RecapService recaps;
+    @Autowired
+    JwtDecoder tokens;
     @LocalServerPort
     int port;
 
@@ -95,7 +99,7 @@ class ShareApiTest {
 
     @Test
     void withoutAnImageTheDefaultOneIsServed() throws Exception {
-        image(recap()).andExpect(status().isOk()).andExpect(content().contentType(MediaType.IMAGE_PNG))
+        image(sharedRecap()).andExpect(status().isOk()).andExpect(content().contentType(MediaType.IMAGE_PNG))
                 // Not a whole day: the poster may come right after
                 .andExpect(header().string("Cache-Control", "max-age=60, public"))
                 .andExpect(content().bytes(new ClassPathResource("share/default.png").getContentAsByteArray()));
@@ -112,7 +116,7 @@ class ShareApiTest {
         rejected(upload(id, new byte[PngCheck.MAX_BYTES + 1]));
         rejected(uploadAs(id, "image/jpeg", png));
         rejected(uploadAs(id, null, png));
-        rejected(mvc.perform(multipart("/api/recaps/" + id + "/image")));
+        rejected(mvc.perform(multipart("/api/recaps/" + id + "/image").with(fan())));
 
         image(id).andExpect(content().bytes(png));
     }
@@ -120,7 +124,8 @@ class ShareApiTest {
     @ParameterizedTest
     @ValueSource(ints = {PngCheck.MAX_BYTES + 1, 8 * 1024 * 1024})
     void theServerAnswers400ForLargeFiles(int size) throws Exception {
-        HttpResponse<String> response = uploadForReal(recap(), new byte[size]);
+        String token = guestToken();
+        HttpResponse<String> response = uploadForReal(recapOf(subjectOf(token)), token, new byte[size]);
 
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(response.body()).isEqualTo("{\"error\":\"The file is too large\"}");
@@ -129,10 +134,11 @@ class ShareApiTest {
 
     @Test
     void simultaneousUploadsAllSucceed() throws Exception {
-        String id = recap();
+        String token = guestToken();
+        String id = recapOf(subjectOf(token));
         byte[] png = PngCheckTest.image("png", 30, 30);
         try (ExecutorService pool = Executors.newFixedThreadPool(6)) {
-            Callable<Integer> upload = () -> uploadForReal(id, png).statusCode();
+            Callable<Integer> upload = () -> uploadForReal(id, token, png).statusCode();
             for (Future<Integer> result : pool.invokeAll(IntStream.range(0, 12).mapToObj(i -> upload).toList())) {
                 assertThat(result.get()).isEqualTo(204);
             }
@@ -142,7 +148,7 @@ class ShareApiTest {
 
     @Test
     void theLinkHasAPreviewAndOpensTheWebApp() throws Exception {
-        String id = recap();
+        String id = sharedRecap();
 
         String html = mvc.perform(get("/r/" + id)).andExpect(status().isOk())
                 .andExpect(content().contentType("text/html;charset=UTF-8"))
@@ -162,7 +168,7 @@ class ShareApiTest {
 
     @Test
     void everyVisitIsCountedOnce() throws Exception {
-        String id = recap();
+        String id = sharedRecap();
 
         mvc.perform(get("/r/" + id)).andExpect(status().isOk());
         assertThat(visits(id)).isEqualTo(1);
@@ -173,7 +179,27 @@ class ShareApiTest {
 
         mvc.perform(get("/r/" + id)).andExpect(status().isOk());
         assertThat(visits(id)).isEqualTo(2);
-        assertThat(count("recap_event")).isEqualTo(2);
+        // And the share
+        assertThat(count("recap_event")).isEqualTo(3);
+    }
+
+    @Test
+    void theLinkWorksOnlyAfterTheOwnerShares() throws Exception {
+        String id = recap();
+        mvc.perform(get("/r/" + id)).andExpect(status().isNotFound());
+        image(id).andExpect(status().isNotFound());
+        assertThat(visits(id)).isZero();
+
+        share(id);
+        mvc.perform(get("/r/" + id)).andExpect(status().isOk());
+        image(id).andExpect(status().isOk());
+    }
+
+    @Test
+    void onlyTheOwnerChangesThePoster() throws Exception {
+        String id = recapOf("guest-someone-else");
+        upload(id, PngCheckTest.image("png", 30, 30)).andExpect(status().isNotFound());
+        assertThat(count("recap_image")).isZero();
     }
 
     @Test
@@ -195,7 +221,7 @@ class ShareApiTest {
     @Test
     void internalErrorsStayInternal() throws Exception {
         String id = recap();
-        doThrow(new IllegalStateException("secret detail")).when(recaps).saveImage(any(), any());
+        doThrow(new IllegalStateException("secret detail")).when(recaps).saveImage(any(), any(), any());
 
         upload(id, PngCheckTest.image("png", 30, 30)).andExpect(status().isInternalServerError())
                 .andExpect(content().json("{\"error\":\"Something went wrong\"}"));
@@ -204,24 +230,40 @@ class ShareApiTest {
     @Test
     void deletingTheSimulationDeletesItsImages() throws Exception {
         String real = recap();
-        mvc.perform(post("/api/admin/simulate?fans=1").header("X-Admin-Token", "test-token"))
+        mvc.perform(post("/api/admin/simulate?fans=1").with(organizer()))
                 .andExpect(status().isOk());
         String simulated = jdbc.queryForObject("select id from recap where simulated = true", String.class);
-        for (String id : List.of(real, simulated)) {
-            upload(id, PngCheckTest.image("png", 30, 30)).andExpect(status().isNoContent());
-        }
+        upload(real, PngCheckTest.image("png", 30, 30)).andExpect(status().isNoContent());
+        // Nobody owns a simulated recap, so the API refuses it
+        upload(simulated, PngCheckTest.image("png", 30, 30)).andExpect(status().isNotFound());
+        jdbc.update("insert into recap_image (recap_id, png) select ?, png from recap_image", simulated);
 
-        mvc.perform(delete("/api/admin/simulate").header("X-Admin-Token", "test-token")).andExpect(status().isOk());
+        mvc.perform(delete("/api/admin/simulate").with(organizer())).andExpect(status().isOk());
 
         assertThat(jdbc.queryForList("select recap_id from recap_image", String.class)).containsExactly(real);
     }
 
     /** Two sets of the seeded program: Tyla for an hour, then a minimum of 20 minutes of Don Toliver at 21:00. */
     private String recap() throws Exception {
+        return recapOf("guest-test");
+    }
+
+    private String sharedRecap() throws Exception {
+        String id = recap();
+        share(id);
+        return id;
+    }
+
+    private void share(String id) throws Exception {
+        mvc.perform(post("/api/recaps/" + id + "/events").with(fan()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"type\":\"SHARE\"}")).andExpect(status().isNoContent());
+    }
+
+    private String recapOf(String owner) throws Exception {
         String photos = IntStream.of(21, 22).mapToObj(hour -> """
                 {"id":"%1$d","takenAt":"2026-07-08T%1$d:00:00","lat":43.9483,"lng":28.6385}""".formatted(hour))
                 .collect(Collectors.joining(",")) + ",{\"id\":\"3\",\"takenAt\":\"2026-07-10T21:00:00\"}";
-        String created = mvc.perform(post("/api/recaps").contentType(MediaType.APPLICATION_JSON)
+        String created = mvc.perform(post("/api/recaps").with(fan(owner)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"photos\":[" + photos + "],\"choices\":{},\"shareStats\":true}"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return JsonPath.read(created, "$.id");
@@ -233,11 +275,11 @@ class ShareApiTest {
 
     private ResultActions uploadAs(String id, String type, byte[] file) throws Exception {
         // The name always says PNG: it must not matter
-        return mvc.perform(multipart("/api/recaps/" + id + "/image")
+        return mvc.perform(multipart("/api/recaps/" + id + "/image").with(fan())
                 .file(new MockMultipartFile("file", "poster.png", type, file)));
     }
 
-    private HttpResponse<String> uploadForReal(String id, byte[] file) throws Exception {
+    private HttpResponse<String> uploadForReal(String id, String token, byte[] file) throws Exception {
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         body.writeBytes("""
                 --x\r
@@ -250,9 +292,19 @@ class ShareApiTest {
         try (HttpClient client = HttpClient.newHttpClient()) {
             return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/recaps/" + id
                             + "/image")).header("Content-Type", "multipart/form-data; boundary=x")
+                    .header("Authorization", "Bearer " + token)
                     .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build(),
                     HttpResponse.BodyHandlers.ofString());
         }
+    }
+
+    private String guestToken() throws Exception {
+        return JsonPath.read(mvc.perform(post("/api/auth/guest")).andReturn().getResponse().getContentAsString(),
+                "$.token");
+    }
+
+    private String subjectOf(String token) {
+        return tokens.decode(token).getSubject();
     }
 
     private static void rejected(ResultActions upload) throws Exception {

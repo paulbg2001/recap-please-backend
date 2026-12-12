@@ -5,7 +5,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** For the organizer's dashboard. The admin filter protects these routes. */
+/** For the organizer's dashboard. Only organizers get here: see SecurityConfig. */
 @RestController
 @RequestMapping("/api/admin/stats")
 class StatsController {

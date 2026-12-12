@@ -1,5 +1,7 @@
 package com.recapplease.lineup;
 
+import static com.recapplease.auth.TestUsers.fan;
+import static com.recapplease.auth.TestUsers.organizer;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -25,10 +27,10 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 @SpringBootTest(properties = {
     "spring.datasource.url=jdbc:h2:mem:program-test;DB_CLOSE_DELAY=-1",
-    "app.admin-token=test-token",
     "app.web-origin=http://localhost:5173, https://recap.example",
 })
 @ActiveProfiles("h2")
@@ -60,12 +62,12 @@ class ProgramImportTest {
 
     @Test
     void seededProgramIsPublicAndSortedByStart() throws Exception {
-        mvc.perform(get("/api/stages")).andExpect(status().isOk())
+        mvc.perform(get("/api/stages").with(fan())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].name").value("Main Stage"))
                 .andExpect(jsonPath("$[0].type").value("STAGE"))
                 .andExpect(jsonPath("$[0].radiusMeters").value(120));
-        mvc.perform(get("/api/lineup")).andExpect(status().isOk())
+        mvc.perform(get("/api/lineup").with(fan())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(14))
                 .andExpect(jsonPath("$[0].artist").value("Tyla"))
                 .andExpect(jsonPath("$[0].stage").value("Beach Stage"))
@@ -74,15 +76,15 @@ class ProgramImportTest {
 
     @Test
     void validImportReplacesTheProgram() throws Exception {
-        upload("test-token", STAGES, SLOTS_HEADER + GOOD_ROW).andExpect(status().isOk())
+        upload(organizer(), STAGES, SLOTS_HEADER + GOOD_ROW).andExpect(status().isOk())
                 .andExpect(jsonPath("$.stages").value(2))
                 .andExpect(jsonPath("$.slots").value(1));
 
-        mvc.perform(get("/api/stages"))
+        mvc.perform(get("/api/stages").with(fan()))
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[1].type").value("SPONSOR_ZONE"))
                 .andExpect(jsonPath("$[1].sponsor").value("Acme"));
-        mvc.perform(get("/api/lineup"))
+        mvc.perform(get("/api/lineup").with(fan()))
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].artist").value("Tyler, The Creator"))
                 .andExpect(jsonPath("$[0].spotifyArtistId").value("abc"));
@@ -96,7 +98,7 @@ class ProgramImportTest {
         "B,North,2026-07-08T23:00:00,2026-07-09T00:30:00     | expected 5 columns, found 4",
     })
     void invalidRowIsReportedAndNothingChanges(String row, String reason) throws Exception {
-        upload("test-token", STAGES, SLOTS_HEADER + GOOD_ROW + row + "\n")
+        upload(organizer(), STAGES, SLOTS_HEADER + GOOD_ROW + row + "\n")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("slots.csv line 3: " + reason));
 
@@ -105,7 +107,7 @@ class ProgramImportTest {
 
     @Test
     void invalidStageRowNamesTheStagesFile() throws Exception {
-        upload("test-token", STAGES + "Bar,ACTIVITY,43.9,28.6,10,\n", SLOTS_HEADER + GOOD_ROW)
+        upload(organizer(), STAGES + "Bar,ACTIVITY,43.9,28.6,10,\n", SLOTS_HEADER + GOOD_ROW)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error")
                         .value("stages.csv line 4: unknown type 'ACTIVITY' (use STAGE or SPONSOR_ZONE)"));
@@ -117,7 +119,7 @@ class ProgramImportTest {
     void failureWhileSavingRollsBackTheDeletes() throws Exception {
         doThrow(new IllegalStateException("database down")).when(slots).saveAll(any());
 
-        upload("test-token", STAGES, SLOTS_HEADER + GOOD_ROW)
+        upload(organizer(), STAGES, SLOTS_HEADER + GOOD_ROW)
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.error").value("Something went wrong"));
 
@@ -125,10 +127,11 @@ class ProgramImportTest {
     }
 
     @Test
-    void adminRoutesNeedTheToken() throws Exception {
+    void adminRoutesNeedAnOrganizer() throws Exception {
         upload(null, STAGES, SLOTS_HEADER + GOOD_ROW).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").exists());
-        upload("wrong", STAGES, SLOTS_HEADER + GOOD_ROW).andExpect(status().isUnauthorized());
+        upload(fan(), STAGES, SLOTS_HEADER + GOOD_ROW).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").exists());
         mvc.perform(get(URI.create("/api/%61dmin/program"))).andExpect(status().isUnauthorized());
 
         assertSeedIntact();
@@ -136,9 +139,10 @@ class ProgramImportTest {
 
     @Test
     void errorsAreJson() throws Exception {
-        mvc.perform(get("/api/nothing")).andExpect(status().isNotFound())
+        // Routes nobody listed in SecurityConfig are closed
+        mvc.perform(get("/api/nothing").with(organizer())).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").exists());
-        mvc.perform(multipart("/api/admin/program").header("X-Admin-Token", "test-token"))
+        mvc.perform(multipart("/api/admin/program").with(organizer()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").exists());
     }
@@ -146,12 +150,12 @@ class ProgramImportTest {
     @Test
     void corsAllowsEveryConfiguredOriginAndNoOther() throws Exception {
         for (String origin : new String[] {"http://localhost:5173", "https://recap.example"}) {
-            mvc.perform(get("/api/lineup").header("Origin", origin))
+            mvc.perform(get("/api/lineup").with(fan()).header("Origin", origin))
                     .andExpect(header().string("Access-Control-Allow-Origin", origin));
             // The preflight carries no token and must still pass
             mvc.perform(options("/api/admin/program").header("Origin", origin)
                     .header("Access-Control-Request-Method", "POST")
-                    .header("Access-Control-Request-Headers", "X-Admin-Token"))
+                    .header("Access-Control-Request-Headers", "Authorization"))
                     .andExpect(status().isOk())
                     .andExpect(header().string("Access-Control-Allow-Origin", origin));
         }
@@ -162,12 +166,12 @@ class ProgramImportTest {
                 .andExpect(status().isForbidden());
     }
 
-    private ResultActions upload(String token, String stagesCsv, String slotsCsv) throws Exception {
+    private ResultActions upload(RequestPostProcessor user, String stagesCsv, String slotsCsv) throws Exception {
         var request = multipart("/api/admin/program")
                 .file(file("stages", stagesCsv))
                 .file(file("slots", slotsCsv));
-        if (token != null) {
-            request.header("X-Admin-Token", token);
+        if (user != null) {
+            request.with(user);
         }
         return mvc.perform(request);
     }
@@ -177,7 +181,7 @@ class ProgramImportTest {
     }
 
     private void assertSeedIntact() throws Exception {
-        mvc.perform(get("/api/stages")).andExpect(jsonPath("$.length()").value(3));
-        mvc.perform(get("/api/lineup")).andExpect(jsonPath("$.length()").value(14));
+        mvc.perform(get("/api/stages").with(fan())).andExpect(jsonPath("$.length()").value(3));
+        mvc.perform(get("/api/lineup").with(fan())).andExpect(jsonPath("$.length()").value(14));
     }
 }
