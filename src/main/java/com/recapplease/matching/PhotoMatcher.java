@@ -90,7 +90,8 @@ public final class PhotoMatcher {
                 .toList();
     }
 
-    private static SlotView slotOf(PhotoMatch match, Map<String, Long> choices) {
+    /** The set a photo counts for: the matched one or, for AMBIGUOUS photos, the fan's choice. Null when none. */
+    public static SlotView slotOf(PhotoMatch match, Map<String, Long> choices) {
         if (match.status() != MatchStatus.AMBIGUOUS) {
             return match.slot();
         }
@@ -106,7 +107,7 @@ public final class PhotoMatcher {
     }
 
     /** The photo's time on the festival clock: tourists' phones may still be on their home time zone. */
-    LocalDateTime festivalTime(PhotoPoint photo) {
+    public LocalDateTime festivalTime(PhotoPoint photo) {
         if (photo.takenAt() == null || photo.offset() == null) {
             return photo.takenAt();
         }

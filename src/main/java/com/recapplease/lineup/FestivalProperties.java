@@ -17,4 +17,15 @@ public record FestivalProperties(String name, int year, LocalDate firstDay, int 
         long night = ChronoUnit.DAYS.between(firstDay, t.minusHours(NIGHT_STARTS_AT_HOUR).toLocalDate()) + 1;
         return (int) Math.clamp(night, 1, nights);
     }
+
+    /** False for photos from another time, which {@link #nightOf} would put in the first or last night. */
+    public boolean isDuring(LocalDateTime t) {
+        LocalDateTime start = firstDay.atTime(NIGHT_STARTS_AT_HOUR, 0);
+        return !t.isBefore(start) && t.isBefore(start.plusDays(nights));
+    }
+
+    /** Seconds since the night began at noon: 01:30 is later in the night than 23:50. */
+    public static int secondsIntoNight(LocalDateTime t) {
+        return Math.floorMod(t.toLocalTime().toSecondOfDay() - NIGHT_STARTS_AT_HOUR * 3600, 24 * 3600);
+    }
 }

@@ -1,0 +1,75 @@
+package com.recapplease.recap;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
+import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+import java.time.LocalDateTime;
+import org.hibernate.Length;
+import org.springframework.data.domain.Persistable;
+
+/** One saved recap: the JSON the fan sees plus the columns statistics need. */
+@Entity
+@Table(name = "recap")
+class SavedRecap implements Persistable<String> {
+
+    @Id
+    @Column(length = 8)
+    private String id;
+
+    @Column(nullable = false)
+    private LocalDateTime createdAt;
+    private boolean shareStats;
+    /** True only for recaps made by the simulator (A5). */
+    private boolean simulated;
+    private Integer night;
+    private int photoCount;
+    private int sets;
+    private int totalMinutes;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private PersonaKey persona;
+
+    @Column(nullable = false, length = Length.LONG32)
+    private String payload;
+
+    private String accountId;
+
+    /** Makes save() insert, so that an id already in use fails instead of overwriting that recap. */
+    @Transient
+    private boolean unsaved = true;
+
+    protected SavedRecap() {
+    }
+
+    SavedRecap(Recap recap, boolean shareStats, String accountId, String payload) {
+        this.id = recap.id();
+        this.createdAt = recap.createdAt();
+        this.shareStats = shareStats;
+        this.night = recap.night();
+        this.photoCount = recap.photoCount();
+        this.sets = recap.concerts().size();
+        this.totalMinutes = recap.totalMinutes();
+        this.persona = recap.persona().key();
+        this.payload = payload;
+        this.accountId = accountId;
+    }
+
+    @Override
+    public String getId() { return id; }
+
+    @Override
+    public boolean isNew() { return unsaved; }
+
+    @PostLoad
+    @PostPersist
+    void markSaved() { unsaved = false; }
+
+    String getPayload() { return payload; }
+}

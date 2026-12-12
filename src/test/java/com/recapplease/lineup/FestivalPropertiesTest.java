@@ -32,4 +32,15 @@ class FestivalPropertiesTest {
         assertThat(festival.nightOf(LocalDateTime.of(2026, 7, 1, 20, 0))).isEqualTo(1);
         assertThat(festival.nightOf(LocalDateTime.of(2026, 7, 20, 20, 0))).isEqualTo(5);
     }
+
+    @ParameterizedTest
+    @CsvSource({
+        "2026-07-08T11:59, false",
+        "2026-07-08T12:00, true",
+        "2026-07-13T11:59, true",
+        "2026-07-13T12:00, false",
+    })
+    void theFestivalRunsFromTheFirstNoonToTheLast(LocalDateTime time, boolean during) {
+        assertThat(festival.isDuring(time)).isEqualTo(during);
+    }
 }

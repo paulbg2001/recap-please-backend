@@ -169,6 +169,13 @@ class PhotoMatcherTest {
         assertThat(m.candidates()).hasSize(2);
     }
 
+    @Test
+    void impossibleCoordinatesCountAsNoGps() {
+        PhotoMatch m = matcher.matchOne(photo("1", NIGHT.withHour(22).withMinute(40), 943.9, 28.6));
+
+        assertThat(m.status()).isEqualTo(MatchStatus.MATCHED_TIME);
+    }
+
     private static PhotoPoint photo(String id, LocalDateTime takenAt, Double lat, Double lng) {
         return new PhotoPoint(id, takenAt, null, lat, lng);
     }
