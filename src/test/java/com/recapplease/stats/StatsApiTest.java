@@ -163,6 +163,40 @@ class StatsApiTest {
     }
 
     @Test
+    void personasAreHiddenBelowTenRecapsInAllOrOfOneKind() throws Exception {
+        personas().andExpect(content().json("{\"personas\": null}", JsonCompareMode.STRICT));
+        personaRecaps(9, "NIGHT_OWL");
+        personas().andExpect(content().json("{\"personas\": null}", JsonCompareMode.STRICT));
+
+        // 18 in all, 9 of each: no percentage yet
+        personaRecaps(9, "EXPLORER");
+        personas().andExpect(jsonPath("$.personas[*].percent").value(contains(null, null, null, null, null)));
+
+        personaRecaps(21, "NIGHT_OWL");
+        personaRecaps(1, "EXPLORER");
+        // Strict: no ids, accounts, counts or totals
+        personas().andExpect(content().json("""
+                {"personas": [{"key": "NIGHT_OWL", "percent": 75}, {"key": "STAGE_HOPPER", "percent": null},
+                              {"key": "STAGE_LOYALIST", "percent": null}, {"key": "FRONT_ROW", "percent": null},
+                              {"key": "EXPLORER", "percent": 25}]}""", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void personasLeaveOutSimulatedAndUnsharedRecaps() throws Exception {
+        fullProgram();
+        mvc.perform(post("/api/admin/simulate?fans=100&seed=42").with(organizer())).andExpect(status().isOk());
+        personas().andExpect(content().json("{\"personas\": null}", JsonCompareMode.STRICT));
+
+        personaRecaps(10, "FRONT_ROW");
+        jdbc.update("update recap set share_stats = false where simulated = false");
+        personas().andExpect(content().json("{\"personas\": null}", JsonCompareMode.STRICT));
+
+        jdbc.update("update recap set share_stats = true where simulated = false");
+        personas().andExpect(jsonPath("$.personas[3].key").value("FRONT_ROW"))
+                .andExpect(jsonPath("$.personas[3].percent").value(100));
+    }
+
+    @Test
     void emptyProgramAndNoRecaps() throws Exception {
         jdbc.update("delete from slot");
         stats("concerts").andExpect(content().json("[]", JsonCompareMode.STRICT));
@@ -263,6 +297,17 @@ class StatsApiTest {
                         .formatted(String.join(",", photos), shareStats)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return JsonPath.read(recap, "$.id");
+    }
+
+    /** Real recaps, with their persona changed afterwards. */
+    private void personaRecaps(int count, String persona) throws Exception {
+        for (int i = 0; i < count; i++) {
+            jdbc.update("update recap set persona = ? where id = ?", persona, fan(true, photo("22:45", SOUTH)));
+        }
+    }
+
+    private ResultActions personas() throws Exception {
+        return mvc.perform(get("/api/stats/personas").with(TestUsers.fan())).andExpect(status().isOk());
     }
 
     private void events(String recapId, String... types) throws Exception {

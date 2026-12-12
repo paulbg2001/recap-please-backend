@@ -37,6 +37,15 @@ class RecapController {
         return recaps.payload(id, user.getName());
     }
 
+    record Ownership(boolean mine) {
+    }
+
+    /** A shared recap opens for anyone: only its owner may keep it in their profile. */
+    @GetMapping("/{id}/mine")
+    Ownership mine(@PathVariable String id, Principal user) {
+        return new Ownership(recaps.isMine(id, user.getName()));
+    }
+
     @PostMapping("/{id}/events")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void event(@PathVariable String id, @RequestBody @Valid EventRequest request, Principal user) {

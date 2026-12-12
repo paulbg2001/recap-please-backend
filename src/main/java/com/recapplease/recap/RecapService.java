@@ -166,6 +166,10 @@ public class RecapService {
         return readable(id, user).getPayload();
     }
 
+    boolean isMine(String id, String user) {
+        return readable(id, user).isOwnedBy(user);
+    }
+
     /** What a share preview says about a recap; empty when there is no such recap or it was not shared. */
     public Optional<RecapSummary> sharedSummary(String id) {
         return recaps.findById(id).filter(saved -> isShared(id))
