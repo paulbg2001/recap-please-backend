@@ -54,6 +54,12 @@ class RecapController {
                 new RecapStats.Values(stats.lateNight(), stats.headliners(), stats.frontRow(), stats.distance()));
     }
 
+    /** The other fan with the most sets in common, anonymous. Only for the owner. */
+    @GetMapping("/{id}/twin")
+    Twins.Search twin(@PathVariable String id, Principal user) {
+        return recaps.twin(id, user.getName());
+    }
+
     /** The saved JSON as it is. */
     @GetMapping(value = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
     String get(@PathVariable String id, Principal user) {

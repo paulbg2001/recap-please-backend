@@ -327,6 +327,47 @@ class RecapApiTest {
         assertThat(count("recap_stats")).isEqualTo(10);
     }
 
+    @Test
+    void theTwinIsTheRealFanWithMostSetsInCommon() throws Exception {
+        String mine = idOf(create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString());
+        twin(mine, fan()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.compared").value(0)).andExpect(jsonPath("$.nearest").value(nullValue()));
+
+        // Two of my recaps are still me
+        create(body(PHOTOS, "", true));
+        String tyla = """
+                {"id":"a","takenAt":"2026-07-08T21:00:00","lat":43.94837,"lng":28.63861}""";
+        createAs("guest-private", body(PHOTOS, "", false));
+        createAs("guest-close", body(PHOTOS, "", true));
+        jdbc.update("update recap set created_at = '2026-07-13 10:00:00' where account_id = 'guest-close'");
+        createAs("guest-close", body(tyla, "", true));
+        twin(mine, fan()).andExpect(jsonPath("$.compared").value(1))
+                .andExpect(jsonPath("$.nearest.sharedSets").value(1))
+                .andExpect(jsonPath("$.nearest.overlap").value(0.5));
+
+        createAs("guest-twin", body(PHOTOS, "", true));
+        twin(mine, fan()).andExpect(jsonPath("$.compared").value(2))
+                .andExpect(jsonPath("$.nearest.overlap").value(1.0))
+                .andExpect(jsonPath("$.nearest.anonId").value(matchesPattern("#\\d{5}")));
+        twin(mine, fan("guest-twin")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void aFanWhoSharesNothingIsNotCompared() throws Exception {
+        createAs("guest-other", body(PHOTOS, "", true));
+        String mine = idOf(create(body(PHOTOS, "", false)).andReturn().getResponse().getContentAsString());
+        twin(mine, fan()).andExpect(jsonPath("$.compared").value(nullValue())).andExpect(jsonPath("$.nearest").value(nullValue()));
+    }
+
+    private ResultActions twin(String id, RequestPostProcessor user) throws Exception {
+        return mvc.perform(get("/api/recaps/" + id + "/twin").with(user));
+    }
+
+    private void createAs(String user, String body) throws Exception {
+        mvc.perform(post("/api/recaps").with(fan(user)).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+    }
+
     private void rankedFan(String user, double lateNight) throws Exception {
         String recap = mvc.perform(post("/api/recaps").with(fan(user)).contentType(MediaType.APPLICATION_JSON)
                 .content(body(PHOTOS, "", true))).andReturn().getResponse().getContentAsString();

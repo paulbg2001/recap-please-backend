@@ -19,9 +19,11 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -134,6 +136,24 @@ public class RecapService {
             recapStats.ofOthers(user).forEach(other -> others.put(other.fan(), other.stats().values()));
             return Percentiles.of(stats, others.values());
         });
+    }
+
+    /** Compares only fans who share their stats, and only for a fan who does too. */
+    Twins.Search twin(String id, String user) {
+        SavedRecap saved = recaps.findById(id).filter(r -> r.isOwnedBy(user)).orElseThrow(RecapService::notFound);
+        if (!saved.isShareStats()) {
+            return Twins.Search.PRIVATE;
+        }
+        // The latest recap of each fan, like in rank()
+        Map<String, String> latest = new HashMap<>();
+        Map<String, Set<Long>> others = new HashMap<>();
+        recapConcerts.ofOthers(user).forEach(row -> {
+            if (!row.recapId().equals(latest.put(row.fan(), row.recapId()))) {
+                others.put(row.fan(), new HashSet<>());
+            }
+            others.get(row.fan()).add(row.slotId());
+        });
+        return Twins.find(recapConcerts.slotsOf(id), others);
     }
 
     /** Locked: two changes at once wait for each other. */
