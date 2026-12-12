@@ -8,6 +8,15 @@ import org.springframework.data.jpa.repository.Query;
 
 interface CheckinRepository extends JpaRepository<Checkin, Long> {
 
+    record Total(String walletId, long tokens) {
+    }
+
+    @Query("select c.walletId, sum(c.tokens) from Checkin c group by c.walletId")
+    List<Total> totals();
+
+    @Query("select distinct c.walletId from Checkin c where c.simulated = true order by c.walletId")
+    List<String> simulatedWallets();
+
     List<Checkin> findByWalletIdOrderByAtAscIdAsc(String walletId);
 
     boolean existsByWalletIdAndPlaceIdAndFestivalDay(String walletId, long placeId, LocalDate festivalDay);

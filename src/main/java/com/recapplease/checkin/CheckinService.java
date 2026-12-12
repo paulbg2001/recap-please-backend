@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -19,7 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** The server decides, not the phone: its clock, and the distance to the place. */
 @Service
-class CheckinService {
+public class CheckinService {
 
     /** Far more than a fan can walk through: stops a script from emptying every stand. */
     static final int MAX_PER_DAY = 30;
@@ -28,12 +29,16 @@ class CheckinService {
     private final StageRepository stages;
     private final FestivalProperties festival;
     private final Clock clock;
+    private final ObjectProvider<RaffleStatus> raffle;
 
-    CheckinService(CheckinRepository checkins, StageRepository stages, FestivalProperties festival, Clock clock) {
+    /** The raffle is looked up late: it reads wallets from here too. */
+    CheckinService(CheckinRepository checkins, StageRepository stages, FestivalProperties festival, Clock clock,
+            ObjectProvider<RaffleStatus> raffle) {
         this.checkins = checkins;
         this.stages = stages;
         this.festival = festival;
         this.clock = clock;
+        this.raffle = raffle;
     }
 
     /** Not one transaction: two requests at once are settled by the unique constraint. */
@@ -73,7 +78,7 @@ class CheckinService {
     }
 
     /** An unknown id is an empty wallet: it appears with the first check-in. */
-    WalletView wallet(String id) {
+    public WalletView wallet(String id) {
         List<Checkin> earned = checkins.findByWalletIdOrderByAtAscIdAsc(id);
         Map<Long, Stage> places = stages.findAllById(earned.stream().map(Checkin::getPlaceId).distinct().toList())
                 .stream().collect(Collectors.toMap(Stage::getId, Function.identity()));
@@ -83,7 +88,13 @@ class CheckinService {
                     c.getTokens(), c.getAt(), festival.nightOf(c.getAt()));
         }).toList();
         return new WalletView(id, items.stream().mapToInt(WalletView.Item::tokens).sum(), items,
-                new WalletView.Raffle(false));
+                new WalletView.Raffle(raffle.getObject().entered(id)));
+    }
+
+    /** Tokens of every wallet that has any: the raffle's tickets. */
+    public Map<String, Integer> totals() {
+        return checkins.totals().stream()
+                .collect(Collectors.toMap(CheckinRepository.Total::walletId, t -> (int) t.tokens()));
     }
 
     static boolean givesTokens(Stage place) {
