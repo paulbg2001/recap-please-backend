@@ -142,7 +142,7 @@ public final class PhotoMatcher {
         return haversineMeters(slot.getStage().getLat(), slot.getStage().getLng(), photo.lat(), photo.lng());
     }
 
-    static double haversineMeters(double lat1, double lng1, double lat2, double lng2) {
+    public static double haversineMeters(double lat1, double lng1, double lat2, double lng2) {
         double earthRadius = 6_371_000;
         double dLat = Math.toRadians(lat2 - lat1);
         double dLng = Math.toRadians(lng2 - lng1);

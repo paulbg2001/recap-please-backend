@@ -26,6 +26,11 @@ class StatsController {
         return stats.heatmap();
     }
 
+    @GetMapping("/activations")
+    List<ActivationStat> activations() {
+        return stats.activations();
+    }
+
     @GetMapping("/reach")
     Reach reach() {
         return stats.reach();
