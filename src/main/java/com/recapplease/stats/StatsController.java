@@ -31,6 +31,11 @@ class StatsController {
         return stats.activations();
     }
 
+    @GetMapping("/activations/totals")
+    ActivationTotals activationTotals() {
+        return stats.activationTotals();
+    }
+
     @GetMapping("/reach")
     Reach reach() {
         return stats.reach();

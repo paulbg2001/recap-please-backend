@@ -173,6 +173,26 @@ class CheckinApiTest {
     }
 
     @Test
+    void totalsCountEachWalletOnceAndTodayFromNoon() throws Exception {
+        long booth = places.create(new PlaceRequest("Photo booth", StageType.ACTIVITY, LAT, LNG, 40, null, null, 10,
+                null, null, true)).id();
+        for (int i = 0; i < 10; i++) {
+            send(body("wallet00000" + i, wheel, 0, 10)).andExpect(jsonPath("$.status").value("OK"));
+            send(body("wallet00000" + i, booth, 0, 10)).andExpect(jsonPath("$.status").value("OK"));
+        }
+        totals().andExpect(jsonPath("$.checkinsToday").value(20))
+                .andExpect(jsonPath("$.wallets").value(10))
+                .andExpect(jsonPath("$.tokens").value(400));
+
+        // Still the same festival day until noon
+        now("2026-07-09T11:00:00");
+        totals().andExpect(jsonPath("$.checkinsToday").value(20));
+        now("2026-07-09T13:00:00");
+        totals().andExpect(jsonPath("$.checkinsToday").value((Object) null))
+                .andExpect(jsonPath("$.wallets").value(10));
+    }
+
+    @Test
     void theSimulatorChecksInDuringOpeningHoursAndCleansUp() throws Exception {
         send(body(WALLET, wheel, 0, 10)).andExpect(jsonPath("$.status").value("OK"));
         mvc.perform(post("/api/admin/simulate?fans=100").with(organizer())).andExpect(status().isOk());
@@ -196,6 +216,10 @@ class CheckinApiTest {
 
     private ResultActions stats() throws Exception {
         return mvc.perform(get("/api/admin/stats/activations").with(organizer())).andExpect(status().isOk());
+    }
+
+    private ResultActions totals() throws Exception {
+        return mvc.perform(get("/api/admin/stats/activations/totals").with(organizer())).andExpect(status().isOk());
     }
 
     private ResultActions checkIn(int metersNorth, int accuracy) throws Exception {

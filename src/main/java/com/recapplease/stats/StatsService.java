@@ -1,5 +1,6 @@
 package com.recapplease.stats;
 
+import com.recapplease.lineup.FestivalProperties;
 import com.recapplease.lineup.SlotRepository;
 import com.recapplease.lineup.SlotView;
 import com.recapplease.lineup.Stage;
@@ -10,6 +11,8 @@ import com.recapplease.recap.RecapEventType;
 import com.recapplease.stats.StatsQueries.Audience;
 import com.recapplease.stats.StatsQueries.EventCount;
 import com.recapplease.stats.StatsQueries.PersonaCount;
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -30,12 +33,17 @@ class StatsService {
     private final StatsQueries queries;
     private final int viewsPerShare;
 
+    private final FestivalProperties festival;
+    private final Clock clock;
+
     StatsService(SlotRepository slots, StageRepository stages, StatsQueries queries,
-            @Value("${app.views-per-share}") int viewsPerShare) {
+            @Value("${app.views-per-share}") int viewsPerShare, FestivalProperties festival, Clock clock) {
         this.slots = slots;
         this.stages = stages;
         this.queries = queries;
         this.viewsPerShare = viewsPerShare;
+        this.festival = festival;
+        this.clock = clock;
     }
 
     /** Every set of the program, the most seen first. */
@@ -66,6 +74,11 @@ class StatsService {
                 .map(s -> ActivationStat.of(s.getId(), s.getName(), s.getSponsor(),
                         visits.getOrDefault(s.getId(), List.of())))
                 .toList();
+    }
+
+    ActivationTotals activationTotals() {
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), festival.zone());
+        return ActivationTotals.of(queries.visits(), ActivationTotals.festivalDay(now));
     }
 
     Reach reach() {
