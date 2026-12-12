@@ -11,6 +11,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -35,6 +36,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** Runs on the seeded program plus one sponsor zone next to the Beach Stage. */
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:recap-test;DB_CLOSE_DELAY=-1")
@@ -50,7 +52,7 @@ class RecapApiTest {
             {"id":"IMG_0004.jpg","takenAt":"2026-07-10T21:00:00"},
             {"id":"IMG_0005.jpg","takenAt":null},
             {"id":"IMG_0006.jpg","takenAt":"2026-03-01T11:00:00","lat":43.94837,"lng":28.63861}""";
-    static final List<String> TABLES = List.of("recap", "recap_concert", "recap_presence", "recap_event");
+    static final List<String> TABLES = List.of("recap", "recap_concert", "recap_presence", "recap_event", "recap_stats");
 
     @Autowired
     MockMvc mvc;
@@ -126,6 +128,7 @@ class RecapApiTest {
         String id = idOf(create(body(PHOTOS, "\"IMG_0003.jpg\":" + slotId("JELEEL!"), true))
                 .andReturn().getResponse().getContentAsString());
         sendEvent(id, "SHARE").andExpect(status().isNoContent());
+        rank(id, "{\"lateNight\":0.5}", fan()).andExpect(status().isOk());
 
         for (String table : TABLES) {
             List<String> rows = jdbc.query("select * from " + table, (rs, n) -> {
@@ -262,6 +265,80 @@ class RecapApiTest {
                 .andExpect(content().json("{\"error\":\"Something went wrong\"}"));
 
         TABLES.forEach(table -> assertThat(count(table)).isZero());
+    }
+
+    @Test
+    void anAnswerGivenLaterChangesTheSameRecap() throws Exception {
+        String first = create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String id = idOf(first);
+        String answered = body(PHOTOS, "\"IMG_0003.jpg\":" + slotId("JELEEL!"), true);
+
+        String updated = update(id, answered, fan()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.createdAt").value(JsonPath.<String>read(first, "$.createdAt")))
+                .andExpect(jsonPath("$.concerts[*].slot.artist").value(contains("Tyla", "JELEEL!", "Don Toliver")))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        mvc.perform(get("/api/recaps/" + id).with(fan())).andExpect(content().json(updated));
+        assertThat(count("recap")).isEqualTo(1);
+        assertThat(count("recap_concert")).isEqualTo(3);
+        assertThat(count("recap_presence")).isEqualTo(6);
+
+        update(id, body(PHOTOS, "", false), fan()).andExpect(status().isOk());
+        assertThat(count("recap_concert") + count("recap_presence")).isZero();
+    }
+
+    @Test
+    void onlyTheOwnerChangesARecap() throws Exception {
+        String id = idOf(create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString());
+        sendEvent(id, "SHARE").andExpect(status().isNoContent());
+
+        update(id, body(PHOTOS, "", true), fan("guest-other")).andExpect(status().isNotFound());
+        rank(id, "{\"lateNight\":0.5}", fan("guest-other")).andExpect(status().isNotFound());
+        assertThat(count("recap_stats")).isZero();
+    }
+
+    @Test
+    void percentilesNeedTenOtherRealFans() throws Exception {
+        String mine = idOf(create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString());
+        for (int i = 0; i < 9; i++) {
+            rankedFan("guest-" + i, i / 10.0);
+        }
+        // Another recap of a fan already counted
+        rankedFan("guest-0", 0);
+        rank(mine, "{\"lateNight\":0.85}", fan()).andExpect(status().isOk()).andExpect(jsonPath("$.lateNight").value(nullValue()));
+
+        rankedFan("guest-9", 0.9);
+        rank(mine, "{\"lateNight\":0.85,\"distance\":3}", fan()).andExpect(jsonPath("$.lateNight").value(90.0))
+                .andExpect(jsonPath("$.distance").value(nullValue()))
+                .andExpect(jsonPath("$.headliners").value(nullValue()));
+        // Level with one of ten: half of it counts
+        rank(mine, "{\"lateNight\":0.5}", fan()).andExpect(jsonPath("$.lateNight").value(55.0));
+        rank(mine, "{\"lateNight\":1.5}", fan()).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void statsThatAreNotSharedAreNeitherKeptNorRanked() throws Exception {
+        for (int i = 0; i < 10; i++) {
+            rankedFan("guest-" + i, 0);
+        }
+        String id = idOf(create(body(PHOTOS, "", false)).andReturn().getResponse().getContentAsString());
+        rank(id, "{\"lateNight\":0.5}", fan()).andExpect(status().isOk()).andExpect(jsonPath("$.lateNight").value(nullValue()));
+        assertThat(count("recap_stats")).isEqualTo(10);
+    }
+
+    private void rankedFan(String user, double lateNight) throws Exception {
+        String recap = mvc.perform(post("/api/recaps").with(fan(user)).contentType(MediaType.APPLICATION_JSON)
+                .content(body(PHOTOS, "", true))).andReturn().getResponse().getContentAsString();
+        rank(idOf(recap), "{\"lateNight\":" + lateNight + "}", fan(user)).andExpect(status().isOk());
+    }
+
+    private ResultActions update(String id, String body, RequestPostProcessor user) throws Exception {
+        return mvc.perform(put("/api/recaps/" + id).with(user).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private ResultActions rank(String id, String stats, RequestPostProcessor user) throws Exception {
+        return mvc.perform(put("/api/recaps/" + id + "/stats").with(user).contentType(MediaType.APPLICATION_JSON).content(stats));
     }
 
     @Test

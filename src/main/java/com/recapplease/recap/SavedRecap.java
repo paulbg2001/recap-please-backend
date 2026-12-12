@@ -52,6 +52,13 @@ class SavedRecap implements Persistable<String> {
     SavedRecap(Recap recap, boolean shareStats, String accountId, String payload, boolean simulated) {
         this.id = recap.id();
         this.createdAt = recap.createdAt();
+        this.accountId = accountId;
+        this.simulated = simulated;
+        this.update(recap, shareStats, payload);
+    }
+
+    /** The same recap, computed again: its id, owner and creation time stay. */
+    final void update(Recap recap, boolean shareStats, String payload) {
         this.shareStats = shareStats;
         this.night = recap.night();
         this.photoCount = recap.photoCount();
@@ -59,8 +66,6 @@ class SavedRecap implements Persistable<String> {
         this.totalMinutes = recap.totalMinutes();
         this.persona = recap.persona().key();
         this.payload = payload;
-        this.accountId = accountId;
-        this.simulated = simulated;
     }
 
     @Override
@@ -76,4 +81,7 @@ class SavedRecap implements Persistable<String> {
     boolean isOwnedBy(String user) { return accountId != null && accountId.equals(user); }
 
     String getPayload() { return payload; }
+    LocalDateTime getCreatedAt() { return createdAt; }
+    boolean isShareStats() { return shareStats; }
+    int getSets() { return sets; }
 }

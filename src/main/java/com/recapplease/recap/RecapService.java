@@ -18,6 +18,7 @@ import com.recapplease.recap.RecapCalculator.PlacedPhoto;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -54,6 +55,7 @@ public class RecapService {
     private final RecapPresenceRepository recapPresences;
     private final RecapEventRepository recapEvents;
     private final RecapImageRepository recapImages;
+    private final RecapStatsRepository recapStats;
     private final RecapIds ids;
     private final FestivalProperties festival;
     private final RecapCalculator calculator;
@@ -62,7 +64,8 @@ public class RecapService {
 
     RecapService(SlotRepository slots, StageRepository stages, RecapRepository recaps,
             RecapConcertRepository recapConcerts, RecapPresenceRepository recapPresences,
-            RecapEventRepository recapEvents, RecapImageRepository recapImages, RecapIds ids,
+            RecapEventRepository recapEvents, RecapImageRepository recapImages,
+            RecapStatsRepository recapStats, RecapIds ids,
             FestivalProperties festival, JsonMapper json, TransactionTemplate transaction) {
         this.slots = slots;
         this.stages = stages;
@@ -71,6 +74,7 @@ public class RecapService {
         this.recapPresences = recapPresences;
         this.recapEvents = recapEvents;
         this.recapImages = recapImages;
+        this.recapStats = recapStats;
         this.ids = ids;
         this.festival = festival;
         this.calculator = new RecapCalculator(festival);
@@ -94,6 +98,47 @@ public class RecapService {
                 }
             }
         }
+    }
+
+    /** The fan placed another photo: computes their recap again from all of them, under the same id. Only for the owner. */
+    Recap update(String id, CreateRecapRequest request, String user) {
+        return transaction.execute(status -> {
+            SavedRecap saved = owned(id, user);
+            List<Integer> crowd = new ArrayList<>(recaps.sharedSets());
+            if (saved.isShareStats()) {
+                crowd.remove((Integer) saved.getSets());   // not compared with their own
+            }
+            Draft draft = draft(request, DemoAccounts.find(user).orElse(null), program(), crowd, saved.getCreatedAt());
+            Recap recap = draft.withId().apply(id);
+            saved.update(recap, request.shareStats(), json.writeValueAsString(recap));
+            recapConcerts.deleteOf(id);
+            recapPresences.deleteOf(id);
+            if (request.shareStats()) {
+                saveStatistics(recap, draft.presences());
+            } else {
+                recapStats.deleteById(id);
+            }
+            return recap;
+        });
+    }
+
+    /** Keeps the stats of a fan who shares them, and says where they stand. Nothing is kept or said for the others. */
+    RecapStats.Values rank(String id, String user, RecapStats.Values stats) {
+        return transaction.execute(status -> {
+            if (!owned(id, user).isShareStats()) {
+                return RecapStats.Values.NONE;
+            }
+            recapStats.save(new RecapStats(id, stats));
+            // The latest recap of each fan: making ten must not count as ten fans
+            Map<String, RecapStats.Values> others = new HashMap<>();
+            recapStats.ofOthers(user).forEach(other -> others.put(other.fan(), other.stats().values()));
+            return Percentiles.of(stats, others.values());
+        });
+    }
+
+    /** Locked: two changes at once wait for each other. */
+    private SavedRecap owned(String id, String user) {
+        return recaps.findLockedById(id).filter(saved -> saved.isOwnedBy(user)).orElseThrow(RecapService::notFound);
     }
 
     /** The same recap a real fan would get, except that the simulator decides its id, time and crowd. */
@@ -180,7 +225,7 @@ public class RecapService {
     public void saveImage(String id, String user, byte[] png) {
         transaction.executeWithoutResult(status -> {
             // The lock makes two uploads at once wait for each other instead of inserting twice
-            recaps.findLockedById(id).filter(saved -> saved.isOwnedBy(user)).orElseThrow(RecapService::notFound);
+            owned(id, user);
             recapImages.save(new RecapImage(id, png));
         });
     }
@@ -226,11 +271,15 @@ public class RecapService {
         transaction.executeWithoutResult(status -> {
             recaps.saveAndFlush(new SavedRecap(recap, request.shareStats(), user, payload, simulated));
             if (request.shareStats()) {
-                recapConcerts.saveAll(recap.concerts().stream().map(c -> new RecapConcert(recap.id(), c)).toList());
-                recapPresences.saveAll(presences.stream()
-                        .map(p -> new RecapPresence(recap.id(), p.stageId(), p.at())).toList());
+                saveStatistics(recap, presences);
             }
         });
+    }
+
+    private void saveStatistics(Recap recap, List<Presence> presences) {
+        recapConcerts.saveAll(recap.concerts().stream().map(c -> new RecapConcert(recap.id(), c)).toList());
+        recapPresences.saveAll(presences.stream()
+                .map(p -> new RecapPresence(recap.id(), p.stageId(), p.at())).toList());
     }
 
     private boolean isFromNight(LocalDateTime at, int night) {

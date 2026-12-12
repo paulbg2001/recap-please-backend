@@ -1,6 +1,8 @@
 package com.recapplease.recap;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import java.security.Principal;
 import org.springframework.http.HttpStatus;
@@ -8,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -29,6 +32,26 @@ class RecapController {
     @PostMapping
     Recap create(@RequestBody @Valid CreateRecapRequest request, Principal user) {
         return recaps.create(request, user.getName());
+    }
+
+    /** The same body as for a new recap, with one more choice. */
+    @PutMapping("/{id}")
+    Recap update(@PathVariable String id, @RequestBody @Valid CreateRecapRequest request, Principal user) {
+        return recaps.update(id, request, user.getName());
+    }
+
+    /** distance: km on foot in one festival is at most some tens. */
+    record StatsRequest(@DecimalMin("0") @DecimalMax("1") Double lateNight,
+            @DecimalMin("0") @DecimalMax("1") Double headliners,
+            @DecimalMin("0") @DecimalMax("1") Double frontRow,
+            @DecimalMin("0") @DecimalMax("500") Double distance) {
+    }
+
+    /** Percentiles among all fans; null where fewer than the anonymity threshold can be compared. */
+    @PutMapping("/{id}/stats")
+    RecapStats.Values rank(@PathVariable String id, @RequestBody @Valid StatsRequest stats, Principal user) {
+        return recaps.rank(id, user.getName(),
+                new RecapStats.Values(stats.lateNight(), stats.headliners(), stats.frontRow(), stats.distance()));
     }
 
     /** The saved JSON as it is. */
