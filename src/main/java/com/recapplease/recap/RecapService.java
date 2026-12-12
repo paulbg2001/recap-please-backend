@@ -18,6 +18,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -28,7 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 @Service
-class RecapService {
+public class RecapService {
 
     private static final int MAX_ID_ATTEMPTS = 5;
 
@@ -50,6 +51,7 @@ class RecapService {
     private final RecapConcertRepository recapConcerts;
     private final RecapPresenceRepository recapPresences;
     private final RecapEventRepository recapEvents;
+    private final RecapImageRepository recapImages;
     private final RecapIds ids;
     private final FestivalProperties festival;
     private final RecapCalculator calculator;
@@ -58,14 +60,15 @@ class RecapService {
 
     RecapService(SlotRepository slots, StageRepository stages, RecapRepository recaps,
             RecapConcertRepository recapConcerts, RecapPresenceRepository recapPresences,
-            RecapEventRepository recapEvents, RecapIds ids, FestivalProperties festival, JsonMapper json,
-            TransactionTemplate transaction) {
+            RecapEventRepository recapEvents, RecapImageRepository recapImages, RecapIds ids,
+            FestivalProperties festival, JsonMapper json, TransactionTemplate transaction) {
         this.slots = slots;
         this.stages = stages;
         this.recaps = recaps;
         this.recapConcerts = recapConcerts;
         this.recapPresences = recapPresences;
         this.recapEvents = recapEvents;
+        this.recapImages = recapImages;
         this.ids = ids;
         this.festival = festival;
         this.calculator = new RecapCalculator(festival);
@@ -156,7 +159,30 @@ class RecapService {
         return recaps.findById(id).map(SavedRecap::getPayload).orElseThrow(RecapService::notFound);
     }
 
-    void addEvent(String id, RecapEventType type) {
+    /** What a share preview says about a recap; empty when there is no such recap. */
+    public Optional<RecapSummary> summary(String id) {
+        return recaps.findById(id).map(saved -> RecapSummary.of(json.readValue(saved.getPayload(), Recap.class)));
+    }
+
+    /** Replaces the previous image, if any: the fan may change the poster and share again. */
+    public void saveImage(String id, byte[] png) {
+        transaction.executeWithoutResult(status -> {
+            // The lock makes two uploads at once wait for each other instead of inserting twice
+            recaps.findLockedById(id).orElseThrow(RecapService::notFound);
+            recapImages.save(new RecapImage(id, png));
+        });
+    }
+
+    /** Empty when the recap has no image yet; 404 when there is no such recap. */
+    public Optional<byte[]> image(String id) {
+        Optional<byte[]> png = recapImages.findById(id).map(RecapImage::getPng);
+        if (png.isEmpty() && !recaps.existsById(id)) {
+            throw notFound();
+        }
+        return png;
+    }
+
+    public void addEvent(String id, RecapEventType type) {
         if (!recaps.existsById(id)) {
             throw notFound();
         }
