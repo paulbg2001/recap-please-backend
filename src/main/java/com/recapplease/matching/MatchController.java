@@ -15,9 +15,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api")
 class MatchController {
 
-    /** Fans pick about 20 photos; this only stops oversized requests. */
-    static final int MAX_PHOTOS = 200;
-
     private final SlotRepository slots;
     private final FestivalProperties festival;
 
@@ -26,7 +23,7 @@ class MatchController {
         this.festival = festival;
     }
 
-    record MatchRequest(@NotNull @Size(max = MAX_PHOTOS) List<@NotNull @Valid PhotoPoint> photos) {
+    record MatchRequest(@NotNull @Size(max = PhotoPoint.MAX_PER_REQUEST) List<@NotNull @Valid PhotoPoint> photos) {
     }
 
     @PostMapping("/match")

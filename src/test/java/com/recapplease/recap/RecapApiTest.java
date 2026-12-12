@@ -1,0 +1,281 @@
+package com.recapplease.recap;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import com.recapplease.lineup.ProgramImporter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+/** Runs on the seeded program plus one sponsor zone next to the Beach Stage. */
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:recap-test;DB_CLOSE_DELAY=-1")
+@ActiveProfiles("h2")
+@AutoConfigureMockMvc
+class RecapApiTest {
+
+    /** Night 1: Tyla by GPS, then Carti and JELEEL! without GPS. Night 3: Don Toliver. */
+    static final String PHOTOS = """
+            {"id":"IMG_0001.jpg","takenAt":"2026-07-08T21:00:00","offset":"+03:00","lat":43.94837,"lng":28.63861},
+            {"id":"IMG_0002.jpg","takenAt":"2026-07-08T22:00:00","lat":43.94837,"lng":28.63861},
+            {"id":"IMG_0003.jpg","takenAt":"2026-07-09T00:40:00"},
+            {"id":"IMG_0004.jpg","takenAt":"2026-07-10T21:00:00"},
+            {"id":"IMG_0005.jpg","takenAt":null},
+            {"id":"IMG_0006.jpg","takenAt":"2026-03-01T11:00:00","lat":43.94837,"lng":28.63861}""";
+    static final List<String> TABLES = List.of("recap", "recap_concert", "recap_presence", "recap_event");
+
+    @Autowired
+    MockMvc mvc;
+    @Autowired
+    JdbcTemplate jdbc;
+    @Autowired
+    ProgramImporter importer;
+    @Autowired
+    RecapRepository recaps;
+    @MockitoSpyBean
+    RecapPresenceRepository presences;
+    @MockitoSpyBean
+    RecapIds ids;
+
+    @BeforeEach
+    void cleanStart() throws IOException {
+        TABLES.forEach(table -> jdbc.update("delete from " + table));
+        String stages = new ClassPathResource("data/stages.csv").getContentAsString(StandardCharsets.UTF_8)
+                + "Lounge,SPONSOR_ZONE,43.9483,28.6385,100,Acme\n";
+        importer.replace(stages.getBytes(StandardCharsets.UTF_8),
+                new ClassPathResource("data/slots.csv").getContentAsByteArray());
+    }
+
+    @Test
+    void createsARecapAndServesTheSameJsonLater() throws Exception {
+        String created = create(body(PHOTOS, "\"IMG_0003.jpg\":" + slotId("JELEEL!"), true))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(matchesPattern("[a-z0-9]{8}")))
+                .andExpect(jsonPath("$.createdAt").value(matchesPattern("\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d")))
+                .andExpect(jsonPath("$.festival.name").value("Beach, Please!"))
+                .andExpect(jsonPath("$.festival.year").value(2026))
+                .andExpect(jsonPath("$.festival.nights").value(5))
+                .andExpect(jsonPath("$.night").value(nullValue()))
+                .andExpect(jsonPath("$.photoCount").value(6))
+                .andExpect(jsonPath("$.concerts[*].slot.artist")
+                        .value(contains("Tyla", "JELEEL!", "Don Toliver")))
+                .andExpect(jsonPath("$.totalMinutes").value(100))
+                .andExpect(jsonPath("$.favoriteStage").value("Beach Stage"))
+                .andExpect(jsonPath("$.minutesByStage['Beach Stage']").value(80))
+                .andExpect(jsonPath("$.minutesByStage['Club Stage']").value(20))
+                // Not the March photo at 11:00, although that is "later" than 00:40
+                .andExpect(jsonPath("$.latestPhoto.at").value("2026-07-09T00:40:00"))
+                .andExpect(jsonPath("$.latestPhoto.night").value(1))
+                .andExpect(jsonPath("$.latestPhoto.artist").value("JELEEL!"))
+                .andExpect(jsonPath("$.peak.photos").value(1))
+                .andExpect(jsonPath("$.persona.key").value("STAGE_LOYALIST"))
+                .andExpect(jsonPath("$.quiz.answer").value("Tyla"))
+                .andExpect(jsonPath("$.quiz.options.length()").value(3))
+                .andExpect(jsonPath("$.quiz.options").value(hasItem("Tyla")))
+                .andExpect(jsonPath("$.crowd.yourSets").value(3))
+                .andExpect(jsonPath("$.crowd.averageSets").value(9))
+                .andExpect(jsonPath("$.presale").value(nullValue()))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        mvc.perform(get("/api/recaps/" + idOf(created))).andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().json(created));
+    }
+
+    @Test
+    void statisticsKeepStagesAndTimesOnly() throws Exception {
+        create(body(PHOTOS, "\"IMG_0003.jpg\":" + slotId("JELEEL!"), true)).andExpect(status().isOk());
+
+        assertThat(count("recap_concert")).isEqualTo(3);
+        // 4 matched photos, and the two taken at the Beach Stage were also in the lounge
+        assertThat(count("recap_presence")).isEqualTo(6);
+        assertThat(jdbc.queryForObject("select count(*) from recap_presence p join stage s on s.id = p.stage_id "
+                + "where s.name = 'Lounge'", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void noCoordinatesFileNamesOrUserAgentReachTheDatabase() throws Exception {
+        String id = idOf(create(body(PHOTOS, "\"IMG_0003.jpg\":" + slotId("JELEEL!"), true))
+                .andReturn().getResponse().getContentAsString());
+        sendEvent(id, "SHARE").andExpect(status().isNoContent());
+
+        for (String table : TABLES) {
+            List<String> rows = jdbc.query("select * from " + table, (rs, n) -> {
+                StringBuilder row = new StringBuilder();
+                for (int i = 1; i <= rs.getMetaData().getColumnCount(); i++) {
+                    row.append(rs.getMetaData().getColumnName(i)).append('=').append(rs.getString(i)).append(' ');
+                }
+                return row.toString();
+            });
+            assertThat(rows).isNotEmpty().allSatisfy(row -> assertThat(row)
+                    .doesNotContainIgnoringCase("43.94", "28.63", "IMG_", ".jpg", "TestPhone", "\"lat\"", "\"lng\"")
+                    .doesNotContainPattern("(?i)\\b(lat|lng|user_agent|photo_id|file\\w*)="));
+        }
+    }
+
+    @Test
+    void withoutShareStatsOnlyTheRecapIsSaved() throws Exception {
+        create(body(PHOTOS, "", false)).andExpect(status().isOk());
+
+        assertThat(count("recap")).isEqualTo(1);
+        assertThat(count("recap_concert")).isZero();
+        assertThat(count("recap_presence")).isZero();
+    }
+
+    @Test
+    void oneNightKeepsOnlyItsPhotos() throws Exception {
+        create("{\"photos\":[" + PHOTOS + "],\"choices\":{},\"shareStats\":true,\"night\":3,\"walletId\":\"w\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.night").value(3))
+                .andExpect(jsonPath("$.photoCount").value(1))
+                .andExpect(jsonPath("$.concerts[*].slot.artist").value(contains("Don Toliver")))
+                .andExpect(jsonPath("$.latestPhoto.night").value(3));
+        create("{\"photos\":[" + PHOTOS + "],\"choices\":{},\"shareStats\":true,\"night\":5}")
+                .andExpect(status().isUnprocessableContent());
+        create("{\"photos\":[" + PHOTOS + "],\"choices\":{},\"shareStats\":true,\"night\":6}")
+                .andExpect(status().isBadRequest());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "{\"id\":\"1\",\"takenAt\":null}", "{\"id\":\"1\",\"takenAt\":\"2026-03-01T11:00:00\"}"})
+    void noConcertsIs422(String photos) throws Exception {
+        create(body(photos, "", true)).andExpect(status().isUnprocessableContent())
+                .andExpect(content().json("{\"error\":\"NO_CONCERTS\"}"));
+        assertThat(count("recap")).isZero();
+    }
+
+    @Test
+    void aChoiceMustBeOneOfThePhotosCandidates() throws Exception {
+        create(body(PHOTOS, "\"IMG_0003.jpg\":" + slotId("Future"), true)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").exists());
+        assertThat(count("recap")).isZero();
+    }
+
+    @Test
+    void badRequestsAndUnknownRecapsAnswerWithAnError() throws Exception {
+        create("{\"choices\":{}}").andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").exists());
+        create(body(String.join(",", Collections.nCopies(201, "{\"id\":\"1\"}")), "", true))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/recaps/nothere1")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("Recap not found"));
+    }
+
+    @Test
+    void eventsAreCounted() throws Exception {
+        String id = idOf(create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString());
+
+        for (RecapEventType type : RecapEventType.values()) {
+            sendEvent(id, type.name()).andExpect(status().isNoContent()).andExpect(content().string(""));
+        }
+        assertThat(jdbc.queryForList("select type from recap_event where recap_id = ? order by id", String.class, id))
+                .containsExactly("SHARE", "LINK_VISIT", "TICKETS_CLICK", "PRESALE_SHOWN", "AFTERMOVIE_OPT_IN");
+
+        sendEvent(id, "HACKED").andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").exists());
+        mvc.perform(post("/api/recaps/" + id + "/events").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+        sendEvent("nothere1", "SHARE").andExpect(status().isNotFound());
+        assertThat(count("recap_event")).isEqualTo(5);
+    }
+
+    @Test
+    void crowdUsesSharedRecapsOnceThereAreEnough() throws Exception {
+        for (int i = 0; i < 25; i++) {
+            create(body(PHOTOS, "", true)).andExpect(status().isOk());   // 2 sets each
+        }
+        for (int i = 0; i < 25; i++) {
+            create(body("{\"id\":\"1\",\"takenAt\":\"2026-07-10T21:00:00\"}", "", false)).andExpect(status().isOk());
+        }
+        create(body(PHOTOS, "\"IMG_0003.jpg\":" + slotId("JELEEL!"), true))
+                .andExpect(jsonPath("$.crowd.yourSets").value(3))
+                .andExpect(jsonPath("$.crowd.averageSets").value(2))
+                .andExpect(jsonPath("$.crowd.percentile").value(100));
+    }
+
+    @Test
+    void aTakenIdIsReplacedNotOverwritten() throws Exception {
+        doReturn("aaaaaaaa", "aaaaaaaa", "bbbbbbbb").when(ids).next();
+        String first = create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString();
+
+        create(body(PHOTOS, "", true)).andExpect(status().isOk()).andExpect(jsonPath("$.id").value("bbbbbbbb"));
+
+        assertThat(recaps.findById("aaaaaaaa").orElseThrow().getPayload()).isEqualTo(first);
+        assertThat(count("recap")).isEqualTo(2);
+    }
+
+    @Test
+    void aFailedSaveLeavesNothingBehind() throws Exception {
+        doThrow(new IllegalStateException("secret detail")).when(presences).saveAll(any());
+
+        create(body(PHOTOS, "", true)).andExpect(status().isInternalServerError())
+                .andExpect(content().json("{\"error\":\"Something went wrong\"}"));
+
+        TABLES.forEach(table -> assertThat(count(table)).isZero());
+    }
+
+    @Test
+    void importingANewProgramKeepsOldRecaps() throws Exception {
+        String created = create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString();
+        cleanProgram();
+
+        mvc.perform(get("/api/recaps/" + idOf(created))).andExpect(status().isOk())
+                .andExpect(content().json(created));
+    }
+
+    private void cleanProgram() throws IOException {
+        importer.replace(new ClassPathResource("data/stages.csv").getContentAsByteArray(),
+                new ClassPathResource("data/slots.csv").getContentAsByteArray());
+    }
+
+    private ResultActions create(String body) throws Exception {
+        return mvc.perform(post("/api/recaps").header("User-Agent", "TestPhone")
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private ResultActions sendEvent(String id, String type) throws Exception {
+        return mvc.perform(post("/api/recaps/" + id + "/events").header("User-Agent", "TestPhone")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"" + type + "\"}"));
+    }
+
+    private static String body(String photos, String choices, boolean shareStats) {
+        return "{\"photos\":[" + photos + "],\"choices\":{" + choices + "},\"shareStats\":" + shareStats + "}";
+    }
+
+    private static String idOf(String recap) {
+        return JsonPath.read(recap, "$.id");
+    }
+
+    private long slotId(String artist) {
+        return jdbc.queryForObject("select min(id) from slot where artist = ?", Long.class, artist);
+    }
+
+    private int count(String table) {
+        return jdbc.queryForObject("select count(*) from " + table, Integer.class);
+    }
+}
