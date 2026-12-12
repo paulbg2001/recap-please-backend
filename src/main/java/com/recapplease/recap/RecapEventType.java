@@ -1,5 +1,5 @@
 package com.recapplease.recap;
 
-enum RecapEventType {
+public enum RecapEventType {
     SHARE, LINK_VISIT, TICKETS_CLICK, PRESALE_SHOWN, AFTERMOVIE_OPT_IN
 }

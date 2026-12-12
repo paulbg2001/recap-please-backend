@@ -1,0 +1,33 @@
+package com.recapplease.stats;
+
+import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** For the organizer's dashboard. The admin filter protects these routes. */
+@RestController
+@RequestMapping("/api/admin/stats")
+class StatsController {
+
+    private final StatsService stats;
+
+    StatsController(StatsService stats) {
+        this.stats = stats;
+    }
+
+    @GetMapping("/concerts")
+    List<ConcertStat> concerts() {
+        return stats.concerts();
+    }
+
+    @GetMapping("/heatmap")
+    Heatmap heatmap() {
+        return stats.heatmap();
+    }
+
+    @GetMapping("/reach")
+    Reach reach() {
+        return stats.reach();
+    }
+}
