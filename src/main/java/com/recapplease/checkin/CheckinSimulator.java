@@ -69,6 +69,10 @@ public class CheckinSimulator {
         checkins.saveAll(made);
     }
 
+    public List<String> simulatedWallets() {
+        return checkins.simulatedWallets();
+    }
+
     public void deleteSimulated() {
         checkins.deleteSimulated();
     }
