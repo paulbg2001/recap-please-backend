@@ -266,6 +266,12 @@ public class RecapService {
         return readable(id, user).getPayload();
     }
 
+    /** Every recap this fan has made, oldest first: their profile, on any device. */
+    List<RecapSnapshot> history(String user) {
+        return recaps.payloadsOf(user).stream()
+                .map(payload -> RecapSnapshot.of(json.readValue(payload, Recap.class))).toList();
+    }
+
     boolean isMine(String id, String user) {
         return readable(id, user).isOwnedBy(user);
     }

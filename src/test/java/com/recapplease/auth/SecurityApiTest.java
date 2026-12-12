@@ -97,6 +97,7 @@ class SecurityApiTest {
 
         call(HttpMethod.GET, "/api/admin/stats/reach", token).andExpect(status().isOk());
         call(HttpMethod.GET, "/api/recaps/nothere1", token).andExpect(status().isForbidden());
+        call(HttpMethod.GET, "/api/recaps/mine", token).andExpect(status().isForbidden());
     }
 
     @Test

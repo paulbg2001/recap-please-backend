@@ -6,6 +6,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.security.Principal;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -69,6 +70,12 @@ class RecapController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void wave(@PathVariable String id, @RequestBody @Valid WaveRequest request, Principal user) {
         recaps.wave(id, user.getName(), request.anonId());
+    }
+
+    /** The fan's own recaps, for My Profile. "mine" is never an id: those have 8 characters. */
+    @GetMapping("/mine")
+    List<RecapSnapshot> history(Principal user) {
+        return recaps.history(user.getName());
     }
 
     /** The saved JSON as it is. */

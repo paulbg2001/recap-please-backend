@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -289,6 +290,49 @@ class RecapApiTest {
 
         update(id, body(PHOTOS, "", false), fan()).andExpect(status().isOk());
         assertThat(count("recap_concert") + count("recap_presence")).isZero();
+    }
+
+    @Test
+    void theProfileListsTheFansOwnRecapsOnceEach() throws Exception {
+        history(fan("demo-alex")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+
+        String first = createAs("demo-alex", body(PHOTOS, "", true));
+        String second = createAs("demo-alex", body(PHOTOS, "", false));
+        String shared = createAs("demo-maria", body(PHOTOS, "", true));
+        mvc.perform(post("/api/recaps/" + idOf(shared) + "/events").with(fan("demo-maria"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"SHARE\"}")).andExpect(status().isNoContent());
+        jdbc.update("update recap set created_at = created_at - interval '1' day where id = ?", idOf(second));
+
+        history(fan("demo-alex")).andExpect(jsonPath("$[*].recapId").value(contains(idOf(second), idOf(first))));
+        history(fan("demo-maria")).andExpect(jsonPath("$[*].recapId").value(contains(idOf(shared))));
+        history(fan()).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void theProfileFollowsAnAnswerAndHoldsNothingReadFromAPhoto() throws Exception {
+        String first = create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        history(fan()).andExpect(jsonPath("$[0].concerts[*].artist").value(contains("Tyla", "Don Toliver")));
+
+        String updated = update(idOf(first), body(PHOTOS, "\"IMG_0003.jpg\":" + slotId("JELEEL!"), true), fan())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String history = history(fan()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].recapId").value(idOf(first)))
+                .andExpect(jsonPath("$[0].earnedAt").value(JsonPath.<String>read(first, "$.createdAt")))
+                .andExpect(jsonPath("$[0].year").value(2026))
+                .andExpect(jsonPath("$[0].festival").value("Beach, Please!"))
+                .andExpect(jsonPath("$[0].persona").value(JsonPath.<Object>read(updated, "$.persona")))
+                .andExpect(jsonPath("$[0].concerts[*].artist").value(contains("Tyla", "JELEEL!", "Don Toliver")))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(JsonPath.<Map<String, Object>>read(history, "$[0]").keySet())
+                .containsExactlyInAnyOrder("recapId", "earnedAt", "year", "festival", "persona", "concerts");
+        assertThat(JsonPath.<Map<String, Object>>read(history, "$[0].concerts[0]").keySet())
+                .containsExactlyInAnyOrder("artist", "stage", "startsAt", "minutes");
+        assertThat(history).doesNotContain("IMG_", "photo", "43.96", "28.64", "T00:40");
+    }
+
+    private ResultActions history(RequestPostProcessor user) throws Exception {
+        return mvc.perform(get("/api/recaps/mine").with(user));
     }
 
     @Test
