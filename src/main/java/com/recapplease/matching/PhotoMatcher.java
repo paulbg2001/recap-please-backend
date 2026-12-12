@@ -68,24 +68,27 @@ public final class PhotoMatcher {
     }
 
     /**
-     * Groups photos per set; time at a set spans its first to last photo.
+     * Groups photos and videos per set; time at a set spans its first shot to the end of its last one
+     * (a video lasts from its start for its duration).
      *
      * @param matches one per photo, in the same order, as returned by {@link #match}
      * @param choices photo id to slot id, for AMBIGUOUS photos; anything but a candidate is ignored
      */
     public List<Concert> concertsFrom(List<PhotoPoint> photos, List<PhotoMatch> matches, Map<String, Long> choices) {
         Map<Long, SlotView> slotsById = new LinkedHashMap<>();
-        Map<Long, List<LocalDateTime>> timesBySlot = new LinkedHashMap<>();
+        Map<Long, List<Shot>> shotsBySlot = new LinkedHashMap<>();
         for (int i = 0; i < matches.size(); i++) {
             SlotView slot = slotOf(matches.get(i), choices);
             if (slot == null) {
                 continue;
             }
             slotsById.putIfAbsent(slot.id(), slot);
-            timesBySlot.computeIfAbsent(slot.id(), id -> new ArrayList<>()).add(festivalTime(photos.get(i)));
+            LocalDateTime at = festivalTime(photos.get(i));
+            shotsBySlot.computeIfAbsent(slot.id(), id -> new ArrayList<>())
+                    .add(new Shot(at, at.plusSeconds(photos.get(i).seconds())));
         }
         return slotsById.values().stream()
-                .map(slot -> concert(slot, timesBySlot.get(slot.id())))
+                .map(slot -> concert(slot, shotsBySlot.get(slot.id())))
                 .sorted(Comparator.comparing((Concert c) -> c.slot().startsAt()).thenComparing(c -> c.slot().id()))
                 .toList();
     }
@@ -99,11 +102,15 @@ public final class PhotoMatcher {
         return match.candidates().stream().filter(c -> c.id().equals(chosen)).findFirst().orElse(null);
     }
 
-    private static Concert concert(SlotView slot, List<LocalDateTime> times) {
-        LocalDateTime first = times.stream().min(LocalDateTime::compareTo).orElseThrow();
-        LocalDateTime last = times.stream().max(LocalDateTime::compareTo).orElseThrow();
+    /** One photo (start = end) or one video (start to start + duration), on the festival clock. */
+    private record Shot(LocalDateTime start, LocalDateTime end) {
+    }
+
+    private static Concert concert(SlotView slot, List<Shot> shots) {
+        LocalDateTime first = shots.stream().map(Shot::start).min(LocalDateTime::compareTo).orElseThrow();
+        LocalDateTime last = shots.stream().map(Shot::end).max(LocalDateTime::compareTo).orElseThrow();
         int minutes = (int) Math.max(MIN_CONCERT_MINUTES, Duration.between(first, last).toMinutes());
-        return new Concert(slot, times.size(), minutes, first, last);
+        return new Concert(slot, shots.size(), minutes, first, last);
     }
 
     /** The photo's time on the festival clock: tourists' phones may still be on their home time zone. */
