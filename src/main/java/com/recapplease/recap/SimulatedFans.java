@@ -153,7 +153,7 @@ final class SimulatedFans {
         // Fans make their recap in the two days after the festival
         LocalDateTime createdAt = festival.firstDay().plusDays(festival.nights()).atTime(12, 0)
                 .plusSeconds(random.nextInt((int) Duration.ofDays(2).toSeconds()));
-        return new Fan(new CreateRecapRequest(photos, choices, true, null, null), createdAt,
+        return new Fan(new CreateRecapRequest(photos, choices, true, null), createdAt,
                 events(createdAt, random), zoneVisits);
     }
 

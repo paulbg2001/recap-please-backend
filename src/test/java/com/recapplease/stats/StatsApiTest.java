@@ -1,5 +1,6 @@
 package com.recapplease.stats;
 
+import static com.recapplease.auth.TestUsers.organizer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -9,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.recapplease.auth.TestUsers;
 import com.recapplease.lineup.ProgramImporter;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -34,7 +36,6 @@ import tools.jackson.databind.json.JsonMapper;
 /** Recaps are made through the real API, on two stages, two hours and a sponsor zone inside the South stage. */
 @SpringBootTest(properties = {
     "spring.datasource.url=jdbc:h2:mem:stats-test;DB_CLOSE_DELAY=-1",
-    "app.admin-token=test-token",
     "app.views-per-share=7",
 })
 @ActiveProfiles("h2")
@@ -73,11 +74,11 @@ class StatsApiTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"concerts", "heatmap", "reach"})
-    void needsTheAdminToken(String stat) throws Exception {
+    void needsAnOrganizer(String stat) throws Exception {
         mvc.perform(get("/api/admin/stats/" + stat)).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").isNotEmpty());
-        mvc.perform(get("/api/admin/stats/" + stat).header("X-Admin-Token", "wrong"))
-                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/admin/stats/" + stat).with(TestUsers.fan()))
+                .andExpect(status().isForbidden());
         stats(stat);
     }
 
@@ -190,7 +191,7 @@ class StatsApiTest {
     @Test
     void simulatedFansCountAndAnswersAreFast() throws Exception {
         fullProgram();
-        mvc.perform(post("/api/admin/simulate?fans=300&seed=42").header("X-Admin-Token", "test-token"))
+        mvc.perform(post("/api/admin/simulate?fans=300&seed=42").with(organizer()))
                 .andExpect(status().isOk());
 
         stats("reach").andExpect(jsonPath("$.recaps").value(300))
@@ -257,7 +258,7 @@ class StatsApiTest {
 
     /** Returns the id of the fan's recap. */
     private String fan(boolean shareStats, String... photos) throws Exception {
-        String recap = mvc.perform(post("/api/recaps").contentType(MediaType.APPLICATION_JSON)
+        String recap = mvc.perform(post("/api/recaps").with(TestUsers.fan()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"photos\":[%s],\"choices\":{},\"shareStats\":%s}"
                         .formatted(String.join(",", photos), shareStats)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -266,13 +267,13 @@ class StatsApiTest {
 
     private void events(String recapId, String... types) throws Exception {
         for (String type : types) {
-            mvc.perform(post("/api/recaps/" + recapId + "/events").contentType(MediaType.APPLICATION_JSON)
+            mvc.perform(post("/api/recaps/" + recapId + "/events").with(TestUsers.fan()).contentType(MediaType.APPLICATION_JSON)
                     .content("{\"type\":\"" + type + "\"}")).andExpect(status().isNoContent());
         }
     }
 
     private ResultActions stats(String stat) throws Exception {
-        return mvc.perform(get("/api/admin/stats/" + stat).header("X-Admin-Token", "test-token"))
+        return mvc.perform(get("/api/admin/stats/" + stat).with(organizer()))
                 .andExpect(status().isOk());
     }
 

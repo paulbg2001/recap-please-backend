@@ -1,5 +1,6 @@
 package com.recapplease.matching;
 
+import static com.recapplease.auth.TestUsers.fan;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -61,7 +62,7 @@ class MatchControllerTest {
     }
 
     private ResultActions match(String body) throws Exception {
-        return mvc.perform(post("/api/match").contentType(MediaType.APPLICATION_JSON).content(body));
+        return mvc.perform(post("/api/match").with(fan()).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private static String photos(int count) {

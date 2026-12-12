@@ -25,7 +25,8 @@ Task-urile au fost scrise pentru un singur repo. Le citim așa:
 | C — upload, integrare, dashboard | `web/src/upload/`, `web/src/admin/`, `api.ts`, `App.tsx`, `types.ts`, deploy |
 
 - DTO-urile Java (records) au **exact** numele de câmpuri din `types.ts` (frontend). Contractul se schimbă doar cu acordul tuturor: dacă vrei să-l schimbi, te oprești și anunți pe chat.
-- Pachete pe funcționalitate (`lineup`, `matching`, `recap`, `stats`, `admin`, `share`), nu pe straturi. Fără Docker, Lombok, Flyway, Spring Security, WebFlux.
+- Pachete pe funcționalitate (`lineup`, `matching`, `recap`, `stats`, `admin`, `share`), nu pe straturi. Fără Docker, Lombok, Flyway, WebFlux.
+- Orice rută nouă se trece în `auth/SecurityConfig` (altfel e închisă). Cine e userul vine din token, niciodată din request.
 - Pozele și coordonatele fanilor nu se salvează și nu se loghează niciodată.
 
 ## Comenzi

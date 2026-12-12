@@ -1,11 +1,11 @@
 package com.recapplease.share;
 
-import com.recapplease.recap.RecapEventType;
 import com.recapplease.recap.RecapService;
 import com.recapplease.recap.RecapSummary;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.security.Principal;
 import java.time.Duration;
 import java.util.Optional;
 import org.springframework.core.io.ClassPathResource;
@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-/** The public link of a recap and the poster shown in its preview. */
+/** The public link of a recap and the poster shown in its preview. Recaps that were not shared answer 404. */
 @RestController
 class ShareController {
 
@@ -47,18 +47,19 @@ class ShareController {
 
     @PostMapping(value = "/api/recaps/{id}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void upload(@PathVariable String id, @RequestPart("file") MultipartFile file) throws IOException {
+    void upload(@PathVariable String id, @RequestPart("file") MultipartFile file, Principal user)
+            throws IOException {
         if (!MediaType.IMAGE_PNG_VALUE.equalsIgnoreCase(file.getContentType())) {
             throw new InvalidImageException("Only PNG images are accepted");
         }
         byte[] png = file.getBytes();
         PngCheck.requirePng(png);
-        recaps.saveImage(id, png);
+        recaps.saveImage(id, user.getName(), png);
     }
 
     @GetMapping("/r/{id}/image.png")
     ResponseEntity<byte[]> image(@PathVariable String id) {
-        Optional<byte[]> poster = recaps.image(id);
+        Optional<byte[]> poster = recaps.sharedImage(id);
         return ResponseEntity.ok().contentType(MediaType.IMAGE_PNG)
                 .cacheControl(poster.isPresent() ? POSTER_CACHE : DEFAULT_POSTER_CACHE)
                 .header("X-Content-Type-Options", "nosniff")
@@ -68,14 +69,14 @@ class ShareController {
     /** Never cached, so that every visit is counted. */
     @GetMapping("/r/{id}")
     ResponseEntity<String> open(@PathVariable String id, HttpMethod method) {
-        Optional<RecapSummary> recap = recaps.summary(id);
+        Optional<RecapSummary> recap = recaps.sharedSummary(id);
         if (recap.isEmpty()) {
             return html(HttpStatus.NOT_FOUND, page.notFound());
         }
         String preview = page.preview(recap.get());
         // Spring answers HEAD here too, but nobody opened the link
         if (method == HttpMethod.GET) {
-            recaps.addEvent(id, RecapEventType.LINK_VISIT);
+            recaps.countVisit(id);
         }
         return html(HttpStatus.OK, preview);
     }

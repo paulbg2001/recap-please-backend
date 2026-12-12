@@ -2,6 +2,7 @@ package com.recapplease.recap;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import java.security.Principal;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,19 +27,19 @@ class RecapController {
     }
 
     @PostMapping
-    Recap create(@RequestBody @Valid CreateRecapRequest request) {
-        return recaps.create(request);
+    Recap create(@RequestBody @Valid CreateRecapRequest request, Principal user) {
+        return recaps.create(request, user.getName());
     }
 
     /** The saved JSON as it is. */
     @GetMapping(value = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
-    String get(@PathVariable String id) {
-        return recaps.payload(id);
+    String get(@PathVariable String id, Principal user) {
+        return recaps.payload(id, user.getName());
     }
 
     @PostMapping("/{id}/events")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void event(@PathVariable String id, @RequestBody @Valid EventRequest request) {
-        recaps.addEvent(id, request.type());
+    void event(@PathVariable String id, @RequestBody @Valid EventRequest request, Principal user) {
+        recaps.addEvent(id, user.getName(), request.type());
     }
 }

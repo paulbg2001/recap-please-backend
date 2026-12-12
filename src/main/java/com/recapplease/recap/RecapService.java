@@ -1,5 +1,7 @@
 package com.recapplease.recap;
 
+import com.recapplease.account.DemoAccount;
+import com.recapplease.account.DemoAccounts;
 import com.recapplease.lineup.FestivalProperties;
 import com.recapplease.lineup.Slot;
 import com.recapplease.lineup.SlotRepository;
@@ -76,12 +78,14 @@ public class RecapService {
         this.transaction = transaction;
     }
 
-    Recap create(CreateRecapRequest request) {
-        Draft draft = draft(request, program(), recaps.sharedSets(), LocalDateTime.now(festival.zone()));
+    /** @param user the subject of the fan's token, who owns the new recap */
+    Recap create(CreateRecapRequest request, String user) {
+        Draft draft = draft(request, DemoAccounts.find(user).orElse(null), program(), recaps.sharedSets(),
+                LocalDateTime.now(festival.zone()));
         for (int attempt = 1; ; attempt++) {
             Recap recap = draft.withId().apply(ids.next());
             try {
-                save(recap, request, draft.presences(), false);
+                save(recap, request, user, draft.presences(), false);
                 return recap;
             } catch (DataIntegrityViolationException e) {
                 boolean idTaken = recaps.existsById(recap.id());
@@ -95,9 +99,9 @@ public class RecapService {
     /** The same recap a real fan would get, except that the simulator decides its id, time and crowd. */
     Recap createSimulated(String id, LocalDateTime createdAt, CreateRecapRequest request, Program program,
             List<Integer> crowdSets) {
-        Draft draft = draft(request, program, crowdSets, createdAt);
+        Draft draft = draft(request, null, program, crowdSets, createdAt);
         Recap recap = draft.withId().apply(id);
-        save(recap, request, draft.presences(), true);
+        save(recap, request, null, draft.presences(), true);
         return recap;
     }
 
@@ -106,7 +110,9 @@ public class RecapService {
                 .filter(s -> s.getType() == StageType.SPONSOR_ZONE).toList());
     }
 
-    private Draft draft(CreateRecapRequest request, Program program, List<Integer> crowdSets, LocalDateTime now) {
+    /** @param account null for guests */
+    private Draft draft(CreateRecapRequest request, DemoAccount account, Program program, List<Integer> crowdSets,
+            LocalDateTime now) {
         Integer night = request.night();
         if (night != null && (night < 1 || night > festival.nights())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "night must be 1 to " + festival.nights());
@@ -114,6 +120,7 @@ public class RecapService {
         PhotoMatcher matcher = new PhotoMatcher(program.slots(), festival.zone());
         List<PhotoPoint> photos = request.photos().stream()
                 .filter(p -> night == null || isFromNight(matcher.festivalTime(p), night))
+                .filter(p -> account == null || isPresenceVerified(p, matcher.festivalTime(p), account))
                 .toList();
         List<PhotoMatch> matches = matcher.match(photos).photos();
         requireValidChoices(matches, request.choices());
@@ -155,46 +162,65 @@ public class RecapService {
         return new Draft(withId, presences);
     }
 
-    String payload(String id) {
-        return recaps.findById(id).map(SavedRecap::getPayload).orElseThrow(RecapService::notFound);
+    String payload(String id, String user) {
+        return readable(id, user).getPayload();
     }
 
-    /** What a share preview says about a recap; empty when there is no such recap. */
-    public Optional<RecapSummary> summary(String id) {
-        return recaps.findById(id).map(saved -> RecapSummary.of(json.readValue(saved.getPayload(), Recap.class)));
+    /** What a share preview says about a recap; empty when there is no such recap or it was not shared. */
+    public Optional<RecapSummary> sharedSummary(String id) {
+        return recaps.findById(id).filter(saved -> isShared(id))
+                .map(saved -> RecapSummary.of(json.readValue(saved.getPayload(), Recap.class)));
     }
 
-    /** Replaces the previous image, if any: the fan may change the poster and share again. */
-    public void saveImage(String id, byte[] png) {
+    /** Replaces the previous image, if any: the fan may change the poster and share again. Only for the owner. */
+    public void saveImage(String id, String user, byte[] png) {
         transaction.executeWithoutResult(status -> {
             // The lock makes two uploads at once wait for each other instead of inserting twice
-            recaps.findLockedById(id).orElseThrow(RecapService::notFound);
+            recaps.findLockedById(id).filter(saved -> saved.isOwnedBy(user)).orElseThrow(RecapService::notFound);
             recapImages.save(new RecapImage(id, png));
         });
     }
 
-    /** Empty when the recap has no image yet; 404 when there is no such recap. */
-    public Optional<byte[]> image(String id) {
+    /** Empty when the shared recap has no image yet; 404 when there is no such recap or it was not shared. */
+    public Optional<byte[]> sharedImage(String id) {
         Optional<byte[]> png = recapImages.findById(id).map(RecapImage::getPng);
-        if (png.isEmpty() && !recaps.existsById(id)) {
+        if (png.isEmpty() && !(recaps.existsById(id) && isShared(id))) {
             throw notFound();
         }
         return png;
     }
 
-    public void addEvent(String id, RecapEventType type) {
-        if (!recaps.existsById(id)) {
-            throw notFound();
-        }
+    void addEvent(String id, String user, RecapEventType type) {
+        readable(id, user);
+        saveEvent(id, type);
+    }
+
+    /** Someone opened the public link of a shared recap. */
+    public void countVisit(String id) {
+        saveEvent(id, RecapEventType.LINK_VISIT);
+    }
+
+    private void saveEvent(String id, RecapEventType type) {
         recapEvents.save(new RecapEvent(id, type, LocalDateTime.now(festival.zone())));
     }
 
+    /** The owner's recap, or one its owner shared. Anything else looks like it does not exist. */
+    private SavedRecap readable(String id, String user) {
+        return recaps.findById(id).filter(saved -> saved.isOwnedBy(user) || isShared(id))
+                .orElseThrow(RecapService::notFound);
+    }
+
+    /** Shared by its owner: only they can upload the poster or be the first to send SHARE. */
+    private boolean isShared(String id) {
+        return recapImages.existsById(id) || recapEvents.existsByRecapIdAndType(id, RecapEventType.SHARE);
+    }
+
     /** All rows or none. */
-    private void save(Recap recap, CreateRecapRequest request, List<Presence> presences, boolean simulated) {
+    private void save(Recap recap, CreateRecapRequest request, String user, List<Presence> presences,
+            boolean simulated) {
         String payload = json.writeValueAsString(recap);
         transaction.executeWithoutResult(status -> {
-            recaps.saveAndFlush(new SavedRecap(recap, request.shareStats(), request.accountId(), payload,
-                    simulated));
+            recaps.saveAndFlush(new SavedRecap(recap, request.shareStats(), user, payload, simulated));
             if (request.shareStats()) {
                 recapConcerts.saveAll(recap.concerts().stream().map(c -> new RecapConcert(recap.id(), c)).toList());
                 recapPresences.saveAll(presences.stream()
@@ -205,6 +231,11 @@ public class RecapService {
 
     private boolean isFromNight(LocalDateTime at, int night) {
         return at != null && festival.nightOf(at) == night;
+    }
+
+    /** Without GPS, only the ticket scan can tell that the fan was there that night. No time: no night to check. */
+    private boolean isPresenceVerified(PhotoPoint photo, LocalDateTime at, DemoAccount account) {
+        return photo.hasGps() || at == null || account.wasScannedOn(festival.nightOf(at));
     }
 
     private static void requireValidChoices(List<PhotoMatch> matches, Map<String, Long> choices) {

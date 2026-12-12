@@ -1,5 +1,7 @@
 package com.recapplease.recap;
 
+import static com.recapplease.auth.TestUsers.fan;
+import static com.recapplease.auth.TestUsers.organizer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
@@ -40,7 +42,6 @@ import tools.jackson.databind.node.ObjectNode;
 /** Runs on a program the size of a real edition: 5 nights, 3 stages, 18 sets a night, 2 sponsor zones. */
 @SpringBootTest(properties = {
     "spring.datasource.url=jdbc:h2:mem:simulator-test;DB_CLOSE_DELAY=-1",
-    "app.admin-token=test-token",
 })
 @ActiveProfiles("h2")
 @AutoConfigureMockMvc
@@ -58,6 +59,8 @@ class RecapSimulatorTest {
     ProgramImporter importer;
     @Autowired
     RecapService service;
+    @Autowired
+    RecapRepository recaps;
     @Autowired
     FestivalProperties festival;
     @MockitoSpyBean
@@ -154,7 +157,7 @@ class RecapSimulatorTest {
 
         for (int i = 0; i < 5; i++) {
             String real = postRecap(json.writeValueAsString(generator.fan(42, i).request()));
-            String simulated = service.payload(SimulatedFans.id(42, i, 0));
+            String simulated = payload(SimulatedFans.id(42, i, 0));
             assertThat(withoutIdTimeAndCrowd(simulated)).isEqualTo(withoutIdTimeAndCrowd(real));
         }
         assertThat(count("recap where simulated = true")).isEqualTo(5);
@@ -190,7 +193,7 @@ class RecapSimulatorTest {
     void deleteRemovesOnlySimulatedData() throws Exception {
         createReal();
         String realId = jdbc.queryForObject("select id from recap", String.class);
-        mvc.perform(post("/api/recaps/" + realId + "/events").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/recaps/" + realId + "/events").with(fan()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"type\":\"SHARE\"}")).andExpect(status().isNoContent());
         List<Integer> before = TABLES.stream().map(this::count).toList();
         assertThat(before).allSatisfy(rows -> assertThat(rows).isPositive());
@@ -200,7 +203,7 @@ class RecapSimulatorTest {
         deleteSimulated(30);
 
         assertThat(TABLES.stream().map(this::count).toList()).isEqualTo(before);
-        assertThat(service.payload(realId)).contains(realId);
+        assertThat(payload(realId)).contains(realId);
         deleteSimulated(0);
     }
 
@@ -209,12 +212,12 @@ class RecapSimulatorTest {
         String wanted = SimulatedFans.id(42, 1, 0);
         doReturn(wanted).when(ids).next();
         createReal();
-        String real = service.payload(wanted);
+        String real = payload(wanted);
 
         simulate(3, 42).andExpect(status().isOk());
 
-        assertThat(service.payload(wanted)).isEqualTo(real);
-        assertThat(service.payload(SimulatedFans.id(42, 1, 1))).isNotEmpty();
+        assertThat(payload(wanted)).isEqualTo(real);
+        assertThat(payload(SimulatedFans.id(42, 1, 1))).isNotEmpty();
     }
 
     @Test
@@ -244,9 +247,11 @@ class RecapSimulatorTest {
     }
 
     @Test
-    void theAdminTokenIsRequired() throws Exception {
+    void onlyOrganizersMaySimulate() throws Exception {
         mvc.perform(post("/api/admin/simulate?fans=3")).andExpect(status().isUnauthorized());
         mvc.perform(delete("/api/admin/simulate")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/admin/simulate?fans=3").with(fan())).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/admin/simulate").with(fan())).andExpect(status().isForbidden());
         assertThat(count("recap")).isZero();
     }
 
@@ -285,7 +290,11 @@ class RecapSimulatorTest {
     }
 
     private static MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder request) {
-        return request.header("X-Admin-Token", "test-token");
+        return request.with(organizer());
+    }
+
+    private String payload(String id) {
+        return recaps.findById(id).orElseThrow().getPayload();
     }
 
     private void createReal() throws Exception {
@@ -294,7 +303,7 @@ class RecapSimulatorTest {
     }
 
     private String postRecap(String body) throws Exception {
-        return mvc.perform(post("/api/recaps").contentType(MediaType.APPLICATION_JSON).content(body))
+        return mvc.perform(post("/api/recaps").with(fan()).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
     }
 

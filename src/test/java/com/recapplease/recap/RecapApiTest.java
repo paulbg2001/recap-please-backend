@@ -1,5 +1,6 @@
 package com.recapplease.recap;
 
+import static com.recapplease.auth.TestUsers.fan;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
@@ -104,7 +105,7 @@ class RecapApiTest {
                 .andExpect(jsonPath("$.presale").value(nullValue()))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
-        mvc.perform(get("/api/recaps/" + idOf(created))).andExpect(status().isOk())
+        mvc.perform(get("/api/recaps/" + idOf(created)).with(fan())).andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(content().json(created));
     }
@@ -183,8 +184,28 @@ class RecapApiTest {
         create("{\"choices\":{}}").andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").exists());
         create(body(String.join(",", Collections.nCopies(201, "{\"id\":\"1\"}")), "", true))
                 .andExpect(status().isBadRequest());
-        mvc.perform(get("/api/recaps/nothere1")).andExpect(status().isNotFound())
+        mvc.perform(get("/api/recaps/nothere1").with(fan())).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value("Recap not found"));
+    }
+
+    @Test
+    void onlyTheOwnerSeesARecapUntilTheyShareIt() throws Exception {
+        String id = idOf(create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString());
+        String url = "/api/recaps/" + id;
+
+        for (String stranger : List.of("guest-other", "demo-alex")) {
+            mvc.perform(get(url).with(fan(stranger))).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error").value("Recap not found"));
+            // Otherwise a stranger could share it themselves and then read it
+            mvc.perform(post(url + "/events").with(fan(stranger)).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"type\":\"SHARE\"}")).andExpect(status().isNotFound());
+        }
+        assertThat(count("recap_event")).isZero();
+
+        sendEvent(id, "LINK_VISIT").andExpect(status().isNoContent());
+        mvc.perform(get(url).with(fan("guest-other"))).andExpect(status().isNotFound());
+        sendEvent(id, "SHARE").andExpect(status().isNoContent());
+        mvc.perform(get(url).with(fan("guest-other"))).andExpect(status().isOk());
     }
 
     @Test
@@ -198,7 +219,7 @@ class RecapApiTest {
                 .containsExactly("SHARE", "LINK_VISIT", "TICKETS_CLICK", "PRESALE_SHOWN", "AFTERMOVIE_OPT_IN");
 
         sendEvent(id, "HACKED").andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").exists());
-        mvc.perform(post("/api/recaps/" + id + "/events").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mvc.perform(post("/api/recaps/" + id + "/events").with(fan()).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
         sendEvent("nothere1", "SHARE").andExpect(status().isNotFound());
         assertThat(count("recap_event")).isEqualTo(5);
@@ -244,7 +265,7 @@ class RecapApiTest {
         String created = create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString();
         cleanProgram();
 
-        mvc.perform(get("/api/recaps/" + idOf(created))).andExpect(status().isOk())
+        mvc.perform(get("/api/recaps/" + idOf(created)).with(fan())).andExpect(status().isOk())
                 .andExpect(content().json(created));
     }
 
@@ -254,12 +275,12 @@ class RecapApiTest {
     }
 
     private ResultActions create(String body) throws Exception {
-        return mvc.perform(post("/api/recaps").header("User-Agent", "TestPhone")
+        return mvc.perform(post("/api/recaps").with(fan()).header("User-Agent", "TestPhone")
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private ResultActions sendEvent(String id, String type) throws Exception {
-        return mvc.perform(post("/api/recaps/" + id + "/events").header("User-Agent", "TestPhone")
+        return mvc.perform(post("/api/recaps/" + id + "/events").with(fan()).header("User-Agent", "TestPhone")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"" + type + "\"}"));
     }
 
