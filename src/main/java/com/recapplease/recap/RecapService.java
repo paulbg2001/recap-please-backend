@@ -18,6 +18,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -33,6 +34,14 @@ class RecapService {
 
     /** What statistics keep of a photo: where, as a stage or zone, and when. */
     private record Presence(long stageId, LocalDateTime at) {
+    }
+
+    /** The festival program a recap is computed against. Loaded once and shared by all simulated fans. */
+    record Program(List<Slot> slots, List<Stage> sponsorZones) {
+    }
+
+    /** A computed recap, waiting for its id (the quiz order depends on it). */
+    private record Draft(Function<String, Recap> withId, List<Presence> presences) {
     }
 
     private final SlotRepository slots;
@@ -65,12 +74,41 @@ class RecapService {
     }
 
     Recap create(CreateRecapRequest request) {
+        Draft draft = draft(request, program(), recaps.sharedSets(), LocalDateTime.now(festival.zone()));
+        for (int attempt = 1; ; attempt++) {
+            Recap recap = draft.withId().apply(ids.next());
+            try {
+                save(recap, request, draft.presences(), false);
+                return recap;
+            } catch (DataIntegrityViolationException e) {
+                boolean idTaken = recaps.existsById(recap.id());
+                if (!idTaken || attempt == MAX_ID_ATTEMPTS) {
+                    throw e;
+                }
+            }
+        }
+    }
+
+    /** The same recap a real fan would get, except that the simulator decides its id, time and crowd. */
+    Recap createSimulated(String id, LocalDateTime createdAt, CreateRecapRequest request, Program program,
+            List<Integer> crowdSets) {
+        Draft draft = draft(request, program, crowdSets, createdAt);
+        Recap recap = draft.withId().apply(id);
+        save(recap, request, draft.presences(), true);
+        return recap;
+    }
+
+    Program program() {
+        return new Program(slots.findAll(), stages.findAll().stream()
+                .filter(s -> s.getType() == StageType.SPONSOR_ZONE).toList());
+    }
+
+    private Draft draft(CreateRecapRequest request, Program program, List<Integer> crowdSets, LocalDateTime now) {
         Integer night = request.night();
         if (night != null && (night < 1 || night > festival.nights())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "night must be 1 to " + festival.nights());
         }
-        List<Slot> program = slots.findAll();
-        PhotoMatcher matcher = new PhotoMatcher(program, festival.zone());
+        PhotoMatcher matcher = new PhotoMatcher(program.slots(), festival.zone());
         List<PhotoPoint> photos = request.photos().stream()
                 .filter(p -> night == null || isFromNight(matcher.festivalTime(p), night))
                 .toList();
@@ -81,10 +119,8 @@ class RecapService {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "NO_CONCERTS");
         }
 
-        Map<Long, Long> stageIdBySlot = program.stream()
+        Map<Long, Long> stageIdBySlot = program.slots().stream()
                 .collect(Collectors.toMap(Slot::getId, s -> s.getStage().getId()));
-        List<Stage> sponsorZones = stages.findAll().stream()
-                .filter(s -> s.getType() == StageType.SPONSOR_ZONE).toList();
         List<PlacedPhoto> placed = new ArrayList<>();
         List<Presence> presences = new ArrayList<>();
         for (int i = 0; i < photos.size(); i++) {
@@ -99,32 +135,21 @@ class RecapService {
             if (slot != null) {
                 presences.add(new Presence(stageIdBySlot.get(slot.id()), at));
             }
-            sponsorZones.stream().filter(photo::isWithin)
+            program.sponsorZones().stream().filter(photo::isWithin)
                     .forEach(zone -> presences.add(new Presence(zone.getId(), at)));
         }
 
-        LocalDateTime createdAt = LocalDateTime.now(festival.zone()).truncatedTo(ChronoUnit.SECONDS);
+        LocalDateTime createdAt = now.truncatedTo(ChronoUnit.SECONDS);
         Map<String, Integer> minutesByStage = RecapCalculator.minutesByStage(concerts);
-        Recap.Crowd crowd = RecapCalculator.crowd(concerts.size(), recaps.sharedSets());
-        for (int attempt = 1; ; attempt++) {
-            String id = ids.next();
-            Recap recap = new Recap(id, createdAt,
-                    new Recap.Festival(festival.name(), festival.year(), festival.nights()),
-                    night, photos.size(), concerts,
-                    concerts.stream().mapToInt(Concert::minutes).sum(),
-                    minutesByStage.keySet().iterator().next(), minutesByStage,
-                    calculator.latestPhoto(placed), RecapCalculator.peak(placed),
-                    calculator.persona(concerts, placed), calculator.quiz(id, concerts, program), crowd, null);
-            try {
-                save(recap, request, presences);
-                return recap;
-            } catch (DataIntegrityViolationException e) {
-                boolean idTaken = recaps.existsById(id);
-                if (!idTaken || attempt == MAX_ID_ATTEMPTS) {
-                    throw e;
-                }
-            }
-        }
+        Recap.Crowd crowd = RecapCalculator.crowd(concerts.size(), crowdSets);
+        Function<String, Recap> withId = id -> new Recap(id, createdAt,
+                new Recap.Festival(festival.name(), festival.year(), festival.nights()),
+                night, photos.size(), concerts,
+                concerts.stream().mapToInt(Concert::minutes).sum(),
+                minutesByStage.keySet().iterator().next(), minutesByStage,
+                calculator.latestPhoto(placed), RecapCalculator.peak(placed),
+                calculator.persona(concerts, placed), calculator.quiz(id, concerts, program.slots()), crowd, null);
+        return new Draft(withId, presences);
     }
 
     String payload(String id) {
@@ -139,10 +164,11 @@ class RecapService {
     }
 
     /** All rows or none. */
-    private void save(Recap recap, CreateRecapRequest request, List<Presence> presences) {
+    private void save(Recap recap, CreateRecapRequest request, List<Presence> presences, boolean simulated) {
         String payload = json.writeValueAsString(recap);
         transaction.executeWithoutResult(status -> {
-            recaps.saveAndFlush(new SavedRecap(recap, request.shareStats(), request.accountId(), payload));
+            recaps.saveAndFlush(new SavedRecap(recap, request.shareStats(), request.accountId(), payload,
+                    simulated));
             if (request.shareStats()) {
                 recapConcerts.saveAll(recap.concerts().stream().map(c -> new RecapConcert(recap.id(), c)).toList());
                 recapPresences.saveAll(presences.stream()

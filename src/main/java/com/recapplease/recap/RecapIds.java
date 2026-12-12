@@ -8,8 +8,8 @@ import org.springframework.stereotype.Component;
 @Component
 class RecapIds {
 
-    private static final String ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
-    private static final int LENGTH = 8;
+    static final String ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+    static final int LENGTH = 8;
 
     private final SecureRandom random = new SecureRandom();
 

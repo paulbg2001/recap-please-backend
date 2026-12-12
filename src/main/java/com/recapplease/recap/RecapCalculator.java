@@ -139,7 +139,7 @@ final class RecapCalculator {
         program.stream()
                 .filter(s -> s.getStage().getType() == StageType.STAGE)
                 .sorted(Comparator.comparing((Slot s) -> Duration.between(s.getStartsAt(), s.getEndsAt())).reversed()
-                        .thenComparing(Slot::getStartsAt))
+                        .thenComparing(Slot::getStartsAt).thenComparing(Slot::getArtist))
                 .forEach(s -> artists.add(s.getArtist()));
         List<String> options = new ArrayList<>(artists.stream().limit(QUIZ_OPTIONS).toList());
         // Seeded by the recap: the same order however many times it is computed

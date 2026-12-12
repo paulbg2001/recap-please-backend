@@ -25,7 +25,7 @@ class SavedRecap implements Persistable<String> {
     @Column(nullable = false)
     private LocalDateTime createdAt;
     private boolean shareStats;
-    /** True only for recaps made by the simulator (A5). */
+    /** True only for recaps made by {@link RecapSimulator}. */
     private boolean simulated;
     private Integer night;
     private int photoCount;
@@ -48,7 +48,7 @@ class SavedRecap implements Persistable<String> {
     protected SavedRecap() {
     }
 
-    SavedRecap(Recap recap, boolean shareStats, String accountId, String payload) {
+    SavedRecap(Recap recap, boolean shareStats, String accountId, String payload, boolean simulated) {
         this.id = recap.id();
         this.createdAt = recap.createdAt();
         this.shareStats = shareStats;
@@ -59,6 +59,7 @@ class SavedRecap implements Persistable<String> {
         this.persona = recap.persona().key();
         this.payload = payload;
         this.accountId = accountId;
+        this.simulated = simulated;
     }
 
     @Override
