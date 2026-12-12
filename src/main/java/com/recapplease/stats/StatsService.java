@@ -5,9 +5,12 @@ import com.recapplease.lineup.SlotView;
 import com.recapplease.lineup.Stage;
 import com.recapplease.lineup.StageRepository;
 import com.recapplease.lineup.StageType;
+import com.recapplease.recap.PersonaKey;
 import com.recapplease.recap.RecapEventType;
 import com.recapplease.stats.StatsQueries.Audience;
 import com.recapplease.stats.StatsQueries.EventCount;
+import com.recapplease.stats.StatsQueries.PersonaCount;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -76,6 +79,20 @@ class StatsService {
                 events.getOrDefault(RecapEventType.PRESALE_SHOWN, 0L),
                 0, // Presale codes come with N1
                 events.getOrDefault(RecapEventType.AFTERMOVIE_OPT_IN, 0L));
+    }
+
+    PersonaStats personas() {
+        Map<PersonaKey, Long> counts = queries.personas().stream()
+                .collect(Collectors.toMap(PersonaCount::persona, PersonaCount::recaps));
+        long total = counts.values().stream().mapToLong(Long::longValue).sum();
+        return new PersonaStats(Anonymity.hideIfFew(total, Arrays.stream(PersonaKey.values())
+                .map(key -> personaShare(key, counts.getOrDefault(key, 0L), total)).toList()));
+    }
+
+    private static PersonaStats.Share personaShare(PersonaKey key, long recaps, long total) {
+        // total can be 0 here: the list is built before it is hidden
+        int percent = total == 0 ? 0 : (int) Math.round(100.0 * recaps / total);
+        return new PersonaStats.Share(key, Anonymity.hideIfFew(recaps, percent));
     }
 
     /** Ratings come with N1. */

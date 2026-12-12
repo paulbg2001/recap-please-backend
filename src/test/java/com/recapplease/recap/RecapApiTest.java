@@ -200,12 +200,16 @@ class RecapApiTest {
             mvc.perform(post(url + "/events").with(fan(stranger)).contentType(MediaType.APPLICATION_JSON)
                     .content("{\"type\":\"SHARE\"}")).andExpect(status().isNotFound());
         }
+        mvc.perform(get(url + "/mine").with(fan("guest-other"))).andExpect(status().isNotFound());
+        mvc.perform(get(url + "/mine").with(fan())).andExpect(jsonPath("$.mine").value(true));
         assertThat(count("recap_event")).isZero();
 
         sendEvent(id, "LINK_VISIT").andExpect(status().isNoContent());
         mvc.perform(get(url).with(fan("guest-other"))).andExpect(status().isNotFound());
         sendEvent(id, "SHARE").andExpect(status().isNoContent());
         mvc.perform(get(url).with(fan("guest-other"))).andExpect(status().isOk());
+        mvc.perform(get(url + "/mine").with(fan("guest-other"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mine").value(false));
     }
 
     @Test

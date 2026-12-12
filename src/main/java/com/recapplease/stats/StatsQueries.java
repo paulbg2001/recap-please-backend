@@ -1,11 +1,12 @@
 package com.recapplease.stats;
 
+import com.recapplease.recap.PersonaKey;
 import com.recapplease.recap.RecapEventType;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import org.springframework.stereotype.Repository;
 
-/** Reads the statistics tables, always limited to recaps whose fan shares stats. Simulated ones count too. */
+/** Reads the statistics tables, always limited to recaps whose fan shares stats. Simulated ones count too, except for personas(). */
 @Repository
 class StatsQueries {
 
@@ -14,6 +15,9 @@ class StatsQueries {
     }
 
     record EventCount(RecapEventType type, long count) {
+    }
+
+    record PersonaCount(PersonaKey persona, long recaps) {
     }
 
     private final EntityManager entityManager;
@@ -42,6 +46,15 @@ class StatsQueries {
     List<ActivationStat.Visit> visits() {
         return entityManager.createQuery("select c.placeId, c.walletId, c.tokens, c.at from Checkin c",
                 ActivationStat.Visit.class).getResultList();
+    }
+
+    /** Fans see these, so only real recaps count. */
+    List<PersonaCount> personas() {
+        return entityManager.createQuery("""
+                select r.persona, count(r)
+                from SavedRecap r
+                where r.shareStats = true and r.simulated = false
+                group by r.persona""", PersonaCount.class).getResultList();
     }
 
     long recaps() {
