@@ -1,6 +1,7 @@
 package com.recapplease;
 
 import com.recapplease.lineup.ProgramException;
+import com.recapplease.share.InvalidImageException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -12,6 +13,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
@@ -32,6 +34,18 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(MultipartException.class)
     ResponseEntity<ApiError> badUpload(MultipartException e) {
         return ResponseEntity.badRequest().body(new ApiError("Invalid file upload"));
+    }
+
+    /** Spring's default is 413; the contract says 400. */
+    @Override
+    protected ResponseEntity<Object> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException e,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        return ResponseEntity.badRequest().body(new ApiError("The file is too large"));
+    }
+
+    @ExceptionHandler(InvalidImageException.class)
+    ResponseEntity<ApiError> invalidImage(InvalidImageException e) {
+        return ResponseEntity.badRequest().body(new ApiError(e.getMessage()));
     }
 
     @ExceptionHandler(Exception.class)

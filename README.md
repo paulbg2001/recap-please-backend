@@ -19,6 +19,6 @@ Alt Postgres sau altă parolă: setează `DB_URL`, `DB_USER`, `DB_PASSWORD`. Fă
 
 Pornește doar pe `127.0.0.1`. Pentru test pe telefon în aceeași rețea: `SERVER_ADDRESS=0.0.0.0`.
 
-Variabile de mediu (producție): `SERVER_ADDRESS=0.0.0.0`, `DB_URL`, `DB_USER`, `DB_PASSWORD`, `ADMIN_TOKEN`, `WEB_ORIGIN`, `PORT`.
+Variabile de mediu (producție): `SERVER_ADDRESS=0.0.0.0`, `DB_URL`, `DB_USER`, `DB_PASSWORD`, `ADMIN_TOKEN`, `WEB_ORIGIN`, `PORT`, `BACKEND_URL` și `WEB_URL` (adresele publice, pentru linkul de share).
 
 Task-urile și regulile: [`tasks/`](tasks/README.md). Pentru agent: [`CLAUDE.md`](CLAUDE.md).

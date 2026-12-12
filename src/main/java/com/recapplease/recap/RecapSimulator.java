@@ -23,17 +23,19 @@ public class RecapSimulator {
     private final RecapConcertRepository recapConcerts;
     private final RecapPresenceRepository recapPresences;
     private final RecapEventRepository recapEvents;
+    private final RecapImageRepository recapImages;
     private final FestivalProperties festival;
     private final EntityManager entityManager;
 
     RecapSimulator(RecapService service, RecapRepository recaps, RecapConcertRepository recapConcerts,
             RecapPresenceRepository recapPresences, RecapEventRepository recapEvents,
-            FestivalProperties festival, EntityManager entityManager) {
+            RecapImageRepository recapImages, FestivalProperties festival, EntityManager entityManager) {
         this.service = service;
         this.recaps = recaps;
         this.recapConcerts = recapConcerts;
         this.recapPresences = recapPresences;
         this.recapEvents = recapEvents;
+        this.recapImages = recapImages;
         this.festival = festival;
         this.entityManager = entityManager;
     }
@@ -76,6 +78,7 @@ public class RecapSimulator {
         recapConcerts.deleteSimulated();
         recapPresences.deleteSimulated();
         recapEvents.deleteSimulated();
+        recapImages.deleteSimulated();
         return recaps.deleteSimulated();
     }
 
