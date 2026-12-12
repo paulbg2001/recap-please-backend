@@ -14,7 +14,7 @@ public record PhotoPoint(@NotNull String id, LocalDateTime takenAt, String offse
     public static final int MAX_PER_REQUEST = 200;
 
     /** Impossible coordinates count as no GPS. */
-    boolean hasGps() {
+    public boolean hasGps() {
         return lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
     }
 

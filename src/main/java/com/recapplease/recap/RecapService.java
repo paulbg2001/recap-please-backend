@@ -1,5 +1,7 @@
 package com.recapplease.recap;
 
+import com.recapplease.account.DemoAccount;
+import com.recapplease.account.DemoAccounts;
 import com.recapplease.lineup.FestivalProperties;
 import com.recapplease.lineup.Slot;
 import com.recapplease.lineup.SlotRepository;
@@ -111,9 +113,11 @@ public class RecapService {
         if (night != null && (night < 1 || night > festival.nights())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "night must be 1 to " + festival.nights());
         }
+        DemoAccount account = accountOf(request);
         PhotoMatcher matcher = new PhotoMatcher(program.slots(), festival.zone());
         List<PhotoPoint> photos = request.photos().stream()
                 .filter(p -> night == null || isFromNight(matcher.festivalTime(p), night))
+                .filter(p -> account == null || isPresenceVerified(p, matcher.festivalTime(p), account))
                 .toList();
         List<PhotoMatch> matches = matcher.match(photos).photos();
         requireValidChoices(matches, request.choices());
@@ -205,6 +209,20 @@ public class RecapService {
 
     private boolean isFromNight(LocalDateTime at, int night) {
         return at != null && festival.nightOf(at) == night;
+    }
+
+    /** Null for guests. */
+    private static DemoAccount accountOf(CreateRecapRequest request) {
+        if (request.accountId() == null) {
+            return null;
+        }
+        return DemoAccounts.find(request.accountId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown demo account"));
+    }
+
+    /** Without GPS, only the ticket scan can tell that the fan was there that night. No time: no night to check. */
+    private boolean isPresenceVerified(PhotoPoint photo, LocalDateTime at, DemoAccount account) {
+        return photo.hasGps() || at == null || account.wasScannedOn(festival.nightOf(at));
     }
 
     private static void requireValidChoices(List<PhotoMatch> matches, Map<String, Long> choices) {

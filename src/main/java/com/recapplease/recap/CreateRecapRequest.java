@@ -9,6 +9,7 @@ import java.util.Map;
 
 /**
  * choices: photo id to slot id, for AMBIGUOUS photos. shareStats: true when left out.
+ * accountId: one of the demo accounts (N6); null for guests.
  * The contract's walletId is ignored until N8.
  */
 record CreateRecapRequest(
