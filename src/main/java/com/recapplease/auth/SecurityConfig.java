@@ -63,14 +63,18 @@ class SecurityConfig {
                         .requestMatchers("/r/**").permitAll()
                         // The festival map image (M1): loaded by an <img>, which can't send a token
                         .requestMatchers(HttpMethod.GET, "/api/map/image").permitAll()
+                        // Prize pictures (M6), also in an <img>
+                        .requestMatchers(HttpMethod.GET, "/api/prizes/*/image").permitAll()
                         .requestMatchers("/api/admin/**").hasRole(organizer)
                         .requestMatchers(HttpMethod.GET, "/api/diagnostics").hasRole(organizer)
                         .requestMatchers(HttpMethod.POST, "/api/diagnostics").hasRole(fan)
-                        .requestMatchers(HttpMethod.GET, "/api/stages", "/api/lineup", "/api/map", "/api/stats/personas")
+                        .requestMatchers(HttpMethod.GET, "/api/stages", "/api/lineup", "/api/map", "/api/stats/personas",
+                                "/api/raffle")
                         .hasAnyRole(fan, organizer)
                         .requestMatchers("/api/match", "/api/recaps", "/api/recaps/**").hasRole(fan)
                         .requestMatchers(HttpMethod.POST, "/api/checkins").hasRole(fan)
                         .requestMatchers(HttpMethod.GET, "/api/wallets/*").hasRole(fan)
+                        .requestMatchers(HttpMethod.POST, "/api/wallets/*/raffle").hasRole(fan)
                         // A new route stays closed until it is listed above
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors
