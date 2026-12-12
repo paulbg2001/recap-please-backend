@@ -4,8 +4,10 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,9 +50,13 @@ final class ProgramCsv {
     private ProgramCsv() {
     }
 
+    /** The columns every stages.csv has; the map editor's export (M1) adds the optional ones after them. */
+    static final String STAGES_HEADER = "name,type,lat,lng,radiusMeters,sponsor";
+    static final String STAGES_HEADER_FULL = STAGES_HEADER + ",description,tokens,opensAt,closesAt,active";
+
     static Program parse(byte[] stagesCsv, byte[] slotsCsv) {
         Map<String, Stage> stages = new LinkedHashMap<>();
-        for (Row row : rows(STAGES_FILE, stagesCsv, "name,type,lat,lng,radiusMeters,sponsor")) {
+        for (Row row : rows(STAGES_FILE, stagesCsv, STAGES_HEADER, STAGES_HEADER_FULL)) {
             Stage stage = stage(row);
             if (stages.put(stage.getName(), stage) != null) {
                 throw row.error("duplicate stage '" + stage.getName() + "'");
@@ -69,7 +75,7 @@ final class ProgramCsv {
         try {
             type = StageType.valueOf(typeName);
         } catch (IllegalArgumentException e) {
-            throw row.error("unknown type '" + typeName + "' (use STAGE or SPONSOR_ZONE)");
+            throw row.error("unknown type '" + typeName + "' (use STAGE, SPONSOR_ZONE or ACTIVITY)");
         }
         double lat = coordinate(row, 2, "lat", 90);
         double lng = coordinate(row, 3, "lng", 180);
@@ -83,7 +89,74 @@ final class ProgramCsv {
         if (radius <= 0) {
             throw row.error("radiusMeters must be positive");
         }
-        return new Stage(name, type, lat, lng, radius, row.optional(5));
+        Stage stage = new Stage(name, type, lat, lng, radius, row.optional(5));
+        if (row.values().size() > 6) {
+            details(row, stage);
+        }
+        return stage;
+    }
+
+    /** description, tokens, opensAt, closesAt, active: each may be empty. */
+    private static void details(Row row, Stage stage) {
+        Integer tokens = null;
+        String tokensText = row.optional(7);
+        if (tokensText != null) {
+            try {
+                tokens = Integer.parseInt(tokensText);
+            } catch (NumberFormatException e) {
+                throw row.error("invalid tokens '" + tokensText + "'");
+            }
+            if (tokens < 0) {
+                throw row.error("tokens can't be negative");
+            }
+        }
+        LocalTime opensAt = time(row, 8, "opensAt");
+        LocalTime closesAt = time(row, 9, "closesAt");
+        if ((opensAt == null) != (closesAt == null)) {
+            throw row.error("give both opensAt and closesAt, or neither");
+        }
+        String active = row.optional(10);
+        if (active != null && !active.equalsIgnoreCase("true") && !active.equalsIgnoreCase("false")) {
+            throw row.error("active must be true or false, not '" + active + "'");
+        }
+        stage.details(row.optional(6), tokens, opensAt, closesAt, active == null || Boolean.parseBoolean(active));
+    }
+
+    private static LocalTime time(Row row, int column, String name) {
+        String text = row.optional(column);
+        if (text == null) {
+            return null;
+        }
+        try {
+            return LocalTime.parse(text);
+        } catch (DateTimeParseException e) {
+            throw row.error("invalid " + name + " '" + text + "' (use 20:00)");
+        }
+    }
+
+    /** All places as stages.csv, with the optional columns. */
+    static String stagesCsv(List<Stage> stages) {
+        StringBuilder csv = new StringBuilder(STAGES_HEADER_FULL).append('\n');
+        for (Stage s : stages) {
+            csv.append(String.join(",",
+                    cell(s.getName()), s.getType().name(), String.valueOf(s.getLat()), String.valueOf(s.getLng()),
+                    String.valueOf(s.getRadiusMeters()), cell(s.getSponsor()), cell(s.getDescription()),
+                    s.getTokens() == null ? "" : s.getTokens().toString(),
+                    cell(StageView.hours(s.getOpensAt())), cell(StageView.hours(s.getClosesAt())),
+                    String.valueOf(s.isActive()))).append('\n');
+        }
+        return csv.toString();
+    }
+
+    /** A value in quotes when it holds a comma, a quote or a line break, the way split() reads it back. */
+    private static String cell(String value) {
+        if (value == null) {
+            return "";
+        }
+        String oneLine = value.replace("\r", " ").replace("\n", " ");
+        return oneLine.contains(",") || oneLine.contains("\"")
+                ? "\"" + oneLine.replace("\"", "\"\"") + "\""
+                : oneLine;
     }
 
     private static double coordinate(Row row, int column, String name, double limit) {
@@ -125,8 +198,11 @@ final class ProgramCsv {
         }
     }
 
-    /** Data rows after the header. Line numbers are those of the file, the header being line 1. */
-    private static List<Row> rows(String file, byte[] content, String header) {
+    /**
+     * Data rows after the header, which must be one of the given ones. Line numbers are those of the file,
+     * the header being line 1.
+     */
+    private static List<Row> rows(String file, byte[] content, String... headers) {
         String text;
         try {
             text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(content)).toString();
@@ -138,10 +214,10 @@ final class ProgramCsv {
             text = text.substring(1);
         }
         List<String> lines = text.lines().toList();
-        List<String> expected = List.of(header.split(","));
-        if (lines.isEmpty() || !split(file, 1, lines.getFirst()).equals(expected)) {
-            throw new ProgramException(file + " line 1: header must be " + header);
-        }
+        List<String> found = lines.isEmpty() ? List.of() : split(file, 1, lines.getFirst());
+        List<String> expected = Arrays.stream(headers).map(h -> List.of(h.split(","))).filter(found::equals)
+                .findFirst()
+                .orElseThrow(() -> new ProgramException(file + " line 1: header must be " + String.join(" or ", headers)));
         List<Row> rows = new ArrayList<>();
         for (int i = 1; i < lines.size(); i++) {
             if (lines.get(i).isBlank()) {

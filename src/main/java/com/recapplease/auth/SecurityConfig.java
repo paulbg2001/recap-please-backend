@@ -61,10 +61,12 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/guest").permitAll()
                         // Opened by browsers and chat apps, which have no token. Serves shared recaps only
                         .requestMatchers("/r/**").permitAll()
+                        // The festival map image (M1): loaded by an <img>, which can't send a token
+                        .requestMatchers(HttpMethod.GET, "/api/map/image").permitAll()
                         .requestMatchers("/api/admin/**").hasRole(organizer)
                         .requestMatchers(HttpMethod.GET, "/api/diagnostics").hasRole(organizer)
                         .requestMatchers(HttpMethod.POST, "/api/diagnostics").hasRole(fan)
-                        .requestMatchers(HttpMethod.GET, "/api/stages", "/api/lineup").hasAnyRole(fan, organizer)
+                        .requestMatchers(HttpMethod.GET, "/api/stages", "/api/lineup", "/api/map").hasAnyRole(fan, organizer)
                         .requestMatchers("/api/match", "/api/recaps", "/api/recaps/**").hasRole(fan)
                         // A new route stays closed until it is listed above
                         .anyRequest().denyAll())

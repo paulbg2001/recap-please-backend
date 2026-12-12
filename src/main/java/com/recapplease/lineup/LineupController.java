@@ -18,9 +18,10 @@ class LineupController {
         this.slots = slots;
     }
 
+    /** Places fans may see: the inactive ones stay in /admin only. */
     @GetMapping("/stages")
     List<StageView> stages() {
-        return stages.findAll(Sort.by("id")).stream().map(StageView::of).toList();
+        return stages.findAll(Sort.by("id")).stream().filter(Stage::isActive).map(StageView::of).toList();
     }
 
     @GetMapping("/lineup")
