@@ -34,7 +34,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -121,14 +121,19 @@ class ShareApiTest {
         image(id).andExpect(content().bytes(png));
     }
 
+    /** Up to the upload limit (8 MB, for the festival map) the poster's own check refuses it; past it, the server. */
     @ParameterizedTest
-    @ValueSource(ints = {PngCheck.MAX_BYTES + 1, 8 * 1024 * 1024})
-    void theServerAnswers400ForLargeFiles(int size) throws Exception {
+    @CsvSource(delimiter = '|', value = {
+        PngCheck.MAX_BYTES + 1 + " | The image is larger than 3 MB",
+        8 * 1024 * 1024 + " | The image is larger than 3 MB",
+        10 * 1024 * 1024 + " | The file is too large",
+    })
+    void theServerAnswers400ForLargeFiles(int size, String error) throws Exception {
         String token = guestToken();
         HttpResponse<String> response = uploadForReal(recapOf(subjectOf(token)), token, new byte[size]);
 
         assertThat(response.statusCode()).isEqualTo(400);
-        assertThat(response.body()).isEqualTo("{\"error\":\"The file is too large\"}");
+        assertThat(response.body()).isEqualTo("{\"error\":\"" + error + "\"}");
         assertThat(count("recap_image")).isZero();
     }
 

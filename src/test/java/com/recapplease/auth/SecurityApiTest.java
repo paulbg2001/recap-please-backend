@@ -37,7 +37,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 class SecurityApiTest {
 
     static final List<String> PUBLIC = List.of("POST /api/auth/login", "POST /api/auth/guest", "GET /r/{id}",
-            "GET /r/{id}/image.png");
+            "GET /r/{id}/image.png", "GET /api/map/image");
 
     @Autowired
     MockMvc mvc;
