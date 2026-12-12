@@ -1,6 +1,7 @@
 package com.recapplease.matching;
 
 import com.recapplease.lineup.Slot;
+import com.recapplease.lineup.SlotView;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;

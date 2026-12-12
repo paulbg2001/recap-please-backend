@@ -25,15 +25,21 @@ public class Slot {
 
     private LocalDateTime startsAt;
     private LocalDateTime endsAt;
+    private String spotifyArtistId;
 
     protected Slot() {
     }
 
     public Slot(String artist, Stage stage, LocalDateTime startsAt, LocalDateTime endsAt) {
+        this(artist, stage, startsAt, endsAt, null);
+    }
+
+    public Slot(String artist, Stage stage, LocalDateTime startsAt, LocalDateTime endsAt, String spotifyArtistId) {
         this.artist = artist;
         this.stage = stage;
         this.startsAt = startsAt;
         this.endsAt = endsAt;
+        this.spotifyArtistId = spotifyArtistId;
     }
 
     public Long getId() { return id; }
@@ -41,4 +47,5 @@ public class Slot {
     public Stage getStage() { return stage; }
     public LocalDateTime getStartsAt() { return startsAt; }
     public LocalDateTime getEndsAt() { return endsAt; }
+    public String getSpotifyArtistId() { return spotifyArtistId; }
 }
