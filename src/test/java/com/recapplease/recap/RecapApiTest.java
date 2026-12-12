@@ -46,13 +46,13 @@ class RecapApiTest {
 
     /** Night 1: Tyla by GPS, then Carti and JELEEL! without GPS. Night 3: Don Toliver. */
     static final String PHOTOS = """
-            {"id":"IMG_0001.jpg","takenAt":"2026-07-08T21:00:00","offset":"+03:00","lat":43.94837,"lng":28.63861},
-            {"id":"IMG_0002.jpg","takenAt":"2026-07-08T22:00:00","lat":43.94837,"lng":28.63861},
+            {"id":"IMG_0001.jpg","takenAt":"2026-07-08T21:00:00","offset":"+03:00","lat":43.96347,"lng":28.64341},
+            {"id":"IMG_0002.jpg","takenAt":"2026-07-08T22:00:00","lat":43.96347,"lng":28.64341},
             {"id":"IMG_0003.jpg","takenAt":"2026-07-09T00:40:00"},
             {"id":"IMG_0004.jpg","takenAt":"2026-07-10T21:00:00"},
             {"id":"IMG_0005.jpg","takenAt":null},
-            {"id":"IMG_0006.jpg","takenAt":"2026-03-01T11:00:00","lat":43.94837,"lng":28.63861}""";
-    static final List<String> TABLES = List.of("recap", "recap_concert", "recap_presence", "recap_event", "recap_stats");
+            {"id":"IMG_0006.jpg","takenAt":"2026-03-01T11:00:00","lat":43.96347,"lng":28.64341}""";
+    static final List<String> TABLES = List.of("recap", "recap_concert", "recap_presence", "recap_event", "recap_stats", "twin_wave");
 
     @Autowired
     MockMvc mvc;
@@ -71,7 +71,7 @@ class RecapApiTest {
     void cleanStart() throws IOException {
         TABLES.forEach(table -> jdbc.update("delete from " + table));
         String stages = new ClassPathResource("data/stages.csv").getContentAsString(StandardCharsets.UTF_8)
-                + "Lounge,SPONSOR_ZONE,43.9483,28.6385,100,Acme\n";
+                + "Lounge,SPONSOR_ZONE,43.96343,28.64338,100,Acme\n";
         importer.replace(stages.getBytes(StandardCharsets.UTF_8),
                 new ClassPathResource("data/slots.csv").getContentAsByteArray());
     }
@@ -129,6 +129,9 @@ class RecapApiTest {
                 .andReturn().getResponse().getContentAsString());
         sendEvent(id, "SHARE").andExpect(status().isNoContent());
         rank(id, "{\"lateNight\":0.5}", fan()).andExpect(status().isOk());
+        createAs("guest-twin", body(PHOTOS, "", true));
+        wave(id, fan(), JsonPath.read(twin(id, fan()).andReturn().getResponse().getContentAsString(), "$.nearest.anonId"))
+                .andExpect(status().isNoContent());
 
         for (String table : TABLES) {
             List<String> rows = jdbc.query("select * from " + table, (rs, n) -> {
@@ -139,7 +142,7 @@ class RecapApiTest {
                 return row.toString();
             });
             assertThat(rows).isNotEmpty().allSatisfy(row -> assertThat(row)
-                    .doesNotContainIgnoringCase("43.94", "28.63", "IMG_", ".jpg", "TestPhone", "\"lat\"", "\"lng\"")
+                    .doesNotContainIgnoringCase("43.963", "28.643", "IMG_", ".jpg", "TestPhone", "\"lat\"", "\"lng\"")
                     .doesNotContainPattern("(?i)\\b(lat|lng|user_agent|photo_id|file\\w*)="));
         }
     }
@@ -336,7 +339,7 @@ class RecapApiTest {
         // Two of my recaps are still me
         create(body(PHOTOS, "", true));
         String tyla = """
-                {"id":"a","takenAt":"2026-07-08T21:00:00","lat":43.94837,"lng":28.63861}""";
+                {"id":"a","takenAt":"2026-07-08T21:00:00","lat":43.96347,"lng":28.64341}""";
         createAs("guest-private", body(PHOTOS, "", false));
         createAs("guest-close", body(PHOTOS, "", true));
         jdbc.update("update recap set created_at = '2026-07-13 10:00:00' where account_id = 'guest-close'");
@@ -353,6 +356,32 @@ class RecapApiTest {
     }
 
     @Test
+    void aWaveReachesTheTwinOnce() throws Exception {
+        String mine = idOf(create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString());
+        String theirs = idOf(createAs("guest-twin", body(PHOTOS, "", true)));
+        String found = twin(mine, fan()).andExpect(jsonPath("$.waves").value(0))
+                .andExpect(jsonPath("$.nearest.waved").value(false))
+                .andReturn().getResponse().getContentAsString();
+
+        wave(mine, fan(), "#00000").andExpect(status().isConflict());
+        wave(mine, fan("guest-twin"), "#00000").andExpect(status().isNotFound());
+        wave(mine, fan(), JsonPath.read(found, "$.nearest.anonId")).andExpect(status().isNoContent());
+        wave(mine, fan(), JsonPath.read(found, "$.nearest.anonId")).andExpect(status().isNoContent());
+
+        assertThat(count("twin_wave")).isEqualTo(1);
+        twin(mine, fan()).andExpect(jsonPath("$.nearest.waved").value(true)).andExpect(jsonPath("$.nearest.wavedBack").value(false));
+        String seen = twin(theirs, fan("guest-twin")).andExpect(jsonPath("$.waves").value(1))
+                .andExpect(jsonPath("$.nearest.wavedBack").value(true))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(seen).doesNotContain("guest-test", mine);
+    }
+
+    private ResultActions wave(String id, RequestPostProcessor user, String anonId) throws Exception {
+        return mvc.perform(post("/api/recaps/" + id + "/twin/wave").with(user).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"anonId\":\"" + anonId + "\"}"));
+    }
+
+    @Test
     void aFanWhoSharesNothingIsNotCompared() throws Exception {
         createAs("guest-other", body(PHOTOS, "", true));
         String mine = idOf(create(body(PHOTOS, "", false)).andReturn().getResponse().getContentAsString());
@@ -363,9 +392,9 @@ class RecapApiTest {
         return mvc.perform(get("/api/recaps/" + id + "/twin").with(user));
     }
 
-    private void createAs(String user, String body) throws Exception {
-        mvc.perform(post("/api/recaps").with(fan(user)).contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isOk());
+    private String createAs(String user, String body) throws Exception {
+        return mvc.perform(post("/api/recaps").with(fan(user)).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
     private void rankedFan(String user, double lateNight) throws Exception {

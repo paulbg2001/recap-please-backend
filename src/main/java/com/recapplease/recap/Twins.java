@@ -18,19 +18,30 @@ final class Twins {
     private Twins() {
     }
 
-    /** Never says who it is. overlap: 0 to 1. */
-    record Nearest(String anonId, double overlap, int sharedSets) {
+    /** The fan found. Stays in the server: what leaves it is {@link Nearest}. */
+    record Match(String account, double overlap, int sharedSets) {
     }
 
-    /** compared: how many fans there were to compare with; null when this fan doesn't share stats. nearest: null when nobody saw a set in common. */
-    record Search(Integer compared, Nearest nearest) {
+    /** Never says who it is. overlap: 0 to 1. waved: this fan said hi; wavedBack: the other one did. */
+    record Nearest(String anonId, double overlap, int sharedSets, boolean waved, boolean wavedBack) {
 
-        static final Search PRIVATE = new Search(null, null);
+        static Nearest of(Match match, boolean waved, boolean wavedBack) {
+            return new Nearest(Twins.anonId(match.account()), match.overlap(), match.sharedSets(), waved, wavedBack);
+        }
     }
 
-    /** @param others account → the sets they saw */
-    static Search find(Collection<Long> mine, Map<String, Set<Long>> others) {
-        Nearest best = null;
+    /**
+     * compared: how many fans there were to compare with; null when this fan doesn't share stats.
+     * nearest: null when nobody saw a set in common. waves: how many fans said hi to this one, the nearest or not.
+     */
+    record Search(Integer compared, Nearest nearest, int waves) {
+
+        static final Search PRIVATE = new Search(null, null, 0);
+    }
+
+    /** Null when nobody saw a set in common. others: account → the sets they saw. */
+    static Match find(Collection<Long> mine, Map<String, Set<Long>> others) {
+        Match best = null;
         for (Map.Entry<String, Set<Long>> other : others.entrySet()) {
             Set<Long> shared = new HashSet<>(mine);
             shared.retainAll(other.getValue());
@@ -42,13 +53,13 @@ final class Twins {
             double overlap = (double) shared.size() / all.size();
             if (best == null || overlap > best.overlap()
                     || overlap == best.overlap() && shared.size() > best.sharedSets()) {
-                best = new Nearest(anonId(other.getKey()), overlap, shared.size());
+                best = new Match(other.getKey(), overlap, shared.size());
             }
         }
-        return new Search(others.size(), best);
+        return best;
     }
 
-    private static String anonId(String account) {
+    static String anonId(String account) {
         return "#" + (FIRST_NUMBER + Math.floorMod(Objects.hash(SALT, account), NUMBERS));
     }
 }

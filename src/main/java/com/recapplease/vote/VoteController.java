@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -16,10 +17,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class VoteController {
 
-    private final VoteService votes;
+    private static final int MAX_SEEN = 10;
 
-    VoteController(VoteService votes) {
+    private final VoteService votes;
+    private final VoteOptions options;
+
+    VoteController(VoteService votes, VoteOptions options) {
         this.votes = votes;
+        this.options = options;
     }
 
     record VoteRequest(@NotBlank @Size(max = Vote.MAX_NAME) String artist) {
@@ -33,6 +38,12 @@ class VoteController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void vote(@RequestBody @Valid VoteRequest request, Principal user) {
         votes.vote(user.getName(), request.artist());
+    }
+
+    /** artist: the fan's top artists, the favourite first. */
+    @GetMapping("/api/votes/options")
+    List<VoteOptions.Option> options(@RequestParam(defaultValue = "") List<String> artist) {
+        return options.of(artist.stream().limit(MAX_SEEN).toList());
     }
 
     @GetMapping("/api/votes/mine")

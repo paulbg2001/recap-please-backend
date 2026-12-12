@@ -266,7 +266,7 @@ class ShareApiTest {
 
     private String recapOf(String owner) throws Exception {
         String photos = IntStream.of(21, 22).mapToObj(hour -> """
-                {"id":"%1$d","takenAt":"2026-07-08T%1$d:00:00","lat":43.9483,"lng":28.6385}""".formatted(hour))
+                {"id":"%1$d","takenAt":"2026-07-08T%1$d:00:00","lat":43.96343,"lng":28.64338}""".formatted(hour))
                 .collect(Collectors.joining(",")) + ",{\"id\":\"3\",\"takenAt\":\"2026-07-10T21:00:00\"}";
         String created = mvc.perform(post("/api/recaps").with(fan(owner)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"photos\":[" + photos + "],\"choices\":{},\"shareStats\":true}"))

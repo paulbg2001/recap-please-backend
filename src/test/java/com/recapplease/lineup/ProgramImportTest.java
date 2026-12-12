@@ -66,7 +66,7 @@ class ProgramImportTest {
                 .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].name").value("Main Stage"))
                 .andExpect(jsonPath("$[0].type").value("STAGE"))
-                .andExpect(jsonPath("$[0].radiusMeters").value(120));
+                .andExpect(jsonPath("$[0].radiusMeters").value(100));
         mvc.perform(get("/api/lineup").with(fan())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(14))
                 .andExpect(jsonPath("$[0].artist").value("Tyla"))

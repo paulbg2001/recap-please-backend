@@ -68,7 +68,7 @@ class SecurityConfig {
                         .requestMatchers("/api/admin/**").hasRole(organizer)
                         .requestMatchers(HttpMethod.GET, "/api/diagnostics").hasRole(organizer)
                         .requestMatchers(HttpMethod.POST, "/api/diagnostics").hasRole(fan)
-                        .requestMatchers(HttpMethod.GET, "/api/stages", "/api/lineup", "/api/map", "/api/stats/personas",
+                        .requestMatchers(HttpMethod.GET, "/api/stages", "/api/lineup", "/api/setlists", "/api/map", "/api/stats/personas",
                                 "/api/raffle")
                         .hasAnyRole(fan, organizer)
                         .requestMatchers("/api/match", "/api/recaps", "/api/recaps/**").hasRole(fan)
@@ -76,7 +76,8 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/wallets/*").hasRole(fan)
                         .requestMatchers(HttpMethod.POST, "/api/wallets/*/raffle").hasRole(fan)
                         .requestMatchers(HttpMethod.POST, "/api/votes").hasRole(fan)
-                        .requestMatchers(HttpMethod.GET, "/api/votes/mine").hasRole(fan)
+                        .requestMatchers(HttpMethod.GET, "/api/votes/mine", "/api/votes/options").hasRole(fan)
+                        .requestMatchers(HttpMethod.POST, "/api/priority-access").hasRole(fan)
                         // A new route stays closed until it is listed above
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors

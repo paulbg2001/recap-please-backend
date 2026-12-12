@@ -58,6 +58,7 @@ public class RecapService {
     private final RecapEventRepository recapEvents;
     private final RecapImageRepository recapImages;
     private final RecapStatsRepository recapStats;
+    private final TwinWaveRepository waves;
     private final RecapIds ids;
     private final FestivalProperties festival;
     private final RecapCalculator calculator;
@@ -67,7 +68,7 @@ public class RecapService {
     RecapService(SlotRepository slots, StageRepository stages, RecapRepository recaps,
             RecapConcertRepository recapConcerts, RecapPresenceRepository recapPresences,
             RecapEventRepository recapEvents, RecapImageRepository recapImages,
-            RecapStatsRepository recapStats, RecapIds ids,
+            RecapStatsRepository recapStats, TwinWaveRepository waves, RecapIds ids,
             FestivalProperties festival, JsonMapper json, TransactionTemplate transaction) {
         this.slots = slots;
         this.stages = stages;
@@ -77,6 +78,7 @@ public class RecapService {
         this.recapEvents = recapEvents;
         this.recapImages = recapImages;
         this.recapStats = recapStats;
+        this.waves = waves;
         this.ids = ids;
         this.festival = festival;
         this.calculator = new RecapCalculator(festival);
@@ -140,10 +142,43 @@ public class RecapService {
 
     /** Compares only fans who share their stats, and only for a fan who does too. */
     Twins.Search twin(String id, String user) {
-        SavedRecap saved = recaps.findById(id).filter(r -> r.isOwnedBy(user)).orElseThrow(RecapService::notFound);
-        if (!saved.isShareStats()) {
+        if (!sharesStats(id, user)) {
             return Twins.Search.PRIVATE;
         }
+        Map<String, Set<Long>> others = setsOfOthers(user);
+        Twins.Match match = Twins.find(recapConcerts.slotsOf(id), others);
+        Twins.Nearest nearest = match == null ? null : Twins.Nearest.of(match,
+                waves.existsByFromFanAndToFan(user, match.account()), waves.existsByFromFanAndToFan(match.account(), user));
+        return new Twins.Search(others.size(), nearest, waves.countByToFan(user));
+    }
+
+    /** Says hi to the nearest fan, once. anonId: the one this fan saw, because by now somebody else may be nearer. */
+    void wave(String id, String user, String anonId) {
+        Twins.Match match = sharesStats(id, user) ? Twins.find(recapConcerts.slotsOf(id), setsOfOthers(user)) : null;
+        if (match == null || !Twins.anonId(match.account()).equals(anonId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Your twin has changed: open your recap again");
+        }
+        if (waves.existsByFromFanAndToFan(user, match.account())) {
+            return;
+        }
+        try {
+            waves.saveAndFlush(new TwinWave(user, match.account(), LocalDateTime.now(festival.zone())));
+        } catch (DataIntegrityViolationException e) {
+            // Two taps at once: the wave is there
+        }
+    }
+
+    /** Whether this fan has made a recap. */
+    public boolean hasRecap(String user) {
+        return recaps.existsByAccountId(user);
+    }
+
+    private boolean sharesStats(String id, String user) {
+        return recaps.findById(id).filter(r -> r.isOwnedBy(user)).orElseThrow(RecapService::notFound).isShareStats();
+    }
+
+    /** Account → the sets they saw, for every other real fan who shares stats. */
+    private Map<String, Set<Long>> setsOfOthers(String user) {
         // The latest recap of each fan, like in rank()
         Map<String, String> latest = new HashMap<>();
         Map<String, Set<Long>> others = new HashMap<>();
@@ -153,7 +188,7 @@ public class RecapService {
             }
             others.get(row.fan()).add(row.slotId());
         });
-        return Twins.find(recapConcerts.slotsOf(id), others);
+        return others;
     }
 
     /** Locked: two changes at once wait for each other. */

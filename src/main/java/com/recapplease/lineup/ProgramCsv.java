@@ -12,13 +12,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Parses and validates the two program files. Builds unsaved entities, touches nothing else. */
+/** Parses and validates the program files. Builds unsaved entities, touches nothing else. */
 final class ProgramCsv {
 
     record Program(List<Stage> stages, List<Slot> slots) {
     }
 
-    private record Row(String file, int line, List<String> values) {
+    record Row(String file, int line, List<String> values) {
 
         ProgramException error(String reason) {
             return new ProgramException(file + " line " + line + ": " + reason);
@@ -52,11 +52,13 @@ final class ProgramCsv {
 
     /** The columns every stages.csv has; the map editor's export (M1) adds the optional ones after them. */
     static final String STAGES_HEADER = "name,type,lat,lng,radiusMeters,sponsor";
-    static final String STAGES_HEADER_FULL = STAGES_HEADER + ",description,tokens,opensAt,closesAt,active";
+    /** Exports from before the front area. */
+    private static final String STAGES_HEADER_NO_FRONT = STAGES_HEADER + ",description,tokens,opensAt,closesAt,active";
+    static final String STAGES_HEADER_FULL = STAGES_HEADER_NO_FRONT + ",front";
 
     static Program parse(byte[] stagesCsv, byte[] slotsCsv) {
         Map<String, Stage> stages = new LinkedHashMap<>();
-        for (Row row : rows(STAGES_FILE, stagesCsv, STAGES_HEADER, STAGES_HEADER_FULL)) {
+        for (Row row : rows(STAGES_FILE, stagesCsv, STAGES_HEADER, STAGES_HEADER_NO_FRONT, STAGES_HEADER_FULL)) {
             Stage stage = stage(row);
             if (stages.put(stage.getName(), stage) != null) {
                 throw row.error("duplicate stage '" + stage.getName() + "'");
@@ -120,6 +122,24 @@ final class ProgramCsv {
             throw row.error("active must be true or false, not '" + active + "'");
         }
         stage.details(row.optional(6), tokens, opensAt, closesAt, active == null || Boolean.parseBoolean(active));
+        if (row.values().size() > 11 && !row.values().get(11).isEmpty()) {
+            front(row, stage);
+        }
+    }
+
+    private static void front(Row row, Stage stage) {
+        List<List<Double>> corners;
+        try {
+            corners = FrontArea.parse(row.values().get(11));
+        } catch (NumberFormatException e) {
+            throw row.error("invalid front (use lat lng;lat lng;lat lng)");
+        }
+        String problem = stage.getType() != StageType.STAGE ? "only stages have a front"
+                : FrontArea.problem(corners, stage.getLat(), stage.getLng());
+        if (problem != null) {
+            throw row.error(problem);
+        }
+        stage.setFront(corners);
     }
 
     private static LocalTime time(Row row, int column, String name) {
@@ -143,7 +163,8 @@ final class ProgramCsv {
                     String.valueOf(s.getRadiusMeters()), cell(s.getSponsor()), cell(s.getDescription()),
                     s.getTokens() == null ? "" : s.getTokens().toString(),
                     cell(StageView.hours(s.getOpensAt())), cell(StageView.hours(s.getClosesAt())),
-                    String.valueOf(s.isActive()))).append('\n');
+                    String.valueOf(s.isActive()),
+                    s.getFront() == null ? "" : FrontArea.text(s.getFront()))).append('\n');
         }
         return csv.toString();
     }
@@ -189,7 +210,7 @@ final class ProgramCsv {
         return new Slot(artist, stage, startsAt, endsAt, row.optional(4));
     }
 
-    private static LocalDateTime dateTime(Row row, int column, String name) {
+    static LocalDateTime dateTime(Row row, int column, String name) {
         String text = row.required(column, name);
         try {
             return LocalDateTime.parse(text);
@@ -202,7 +223,7 @@ final class ProgramCsv {
      * Data rows after the header, which must be one of the given ones. Line numbers are those of the file,
      * the header being line 1.
      */
-    private static List<Row> rows(String file, byte[] content, String... headers) {
+    static List<Row> rows(String file, byte[] content, String... headers) {
         String text;
         try {
             text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(content)).toString();

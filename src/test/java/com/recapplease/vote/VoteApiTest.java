@@ -47,6 +47,25 @@ class VoteApiTest {
     }
 
     @Test
+    void theOptionsAreLikeTheFansArtistsAndNotInTheLineup() throws Exception {
+        mvc.perform(get("/api/votes/options?artist=Yeat&artist=Tyla&artist=Nobody").with(fan())).andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].name").value(org.hamcrest.Matchers.contains("Ken Carson", "Ayra Starr", "Nettspend", "Tems")))
+                .andExpect(jsonPath("$[0].percent").doesNotExist());
+        // Nothing to go by: still four names
+        mvc.perform(get("/api/votes/options").with(fan())).andExpect(jsonPath("$.length()").value(4));
+    }
+
+    @Test
+    void thePercentagesComeFromRealVotesOnceThereAreEnough() throws Exception {
+        for (int i = 0; i < 10; i++) {
+            vote("guest-" + i, i < 3 ? "ken carson" : "Someone Else").andExpect(status().isNoContent());
+        }
+        mvc.perform(get("/api/votes/options?artist=Yeat").with(fan()))
+                .andExpect(jsonPath("$[0].name").value("Ken Carson")).andExpect(jsonPath("$[0].percent").value(30))
+                .andExpect(jsonPath("$[1].percent").value(0));
+    }
+
+    @Test
     void aNameIsNeitherEmptyNorLong() throws Exception {
         vote("guest-1", "   ").andExpect(status().isBadRequest());
         vote("guest-1", "x".repeat(41)).andExpect(status().isBadRequest());

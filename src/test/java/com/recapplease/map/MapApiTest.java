@@ -42,6 +42,8 @@ class MapApiTest {
 
     @Autowired
     MockMvc mvc;
+    @Autowired
+    Maps maps;
 
     @BeforeEach
     void restoreShippedMap() throws Exception {
@@ -111,6 +113,23 @@ class MapApiTest {
     void somethingThatIsNotAnImageIsRefused() throws Exception {
         replace("not a map".getBytes(StandardCharsets.UTF_8), "[]").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("Use a PNG or JPEG image"));
+    }
+
+    @Test
+    void theShippedMapIsCalibratedAtStartup() throws Exception {
+        maps.afterSingletonsInstantiated();
+
+        mvc.perform(get("/api/map").with(fan())).andExpect(jsonPath("$.calibration.length()").value(8));
+        Maps.check(Maps.SHIPPED_CALIBRATION, 1080, 820);
+    }
+
+    @Test
+    void anotherMapIsLeftUncalibrated() throws Exception {
+        replace(png(400, 300), "[]").andExpect(status().isOk());
+
+        maps.afterSingletonsInstantiated();
+
+        mvc.perform(get("/api/map").with(fan())).andExpect(jsonPath("$.calibration.length()").value(0));
     }
 
     private ResultActions replace(byte[] image, String calibration) throws Exception {

@@ -12,16 +12,20 @@ public class ProgramImporter {
 
     private final StageRepository stages;
     private final SlotRepository slots;
+    private final SongRepository songs;
 
-    ProgramImporter(StageRepository stages, SlotRepository slots) {
+    ProgramImporter(StageRepository stages, SlotRepository slots, SongRepository songs) {
         this.stages = stages;
         this.slots = slots;
+        this.songs = songs;
     }
 
     @Transactional
     public Imported replace(byte[] stagesCsv, byte[] slotsCsv) {
         // Validate everything before the first change
         ProgramCsv.Program program = ProgramCsv.parse(stagesCsv, slotsCsv);
+        // They belong to the old sets: setlists.csv is imported again after a new program
+        songs.deleteAllInBatch();
         slots.deleteAllInBatch();
         stages.deleteAllInBatch();
         stages.saveAll(program.stages());

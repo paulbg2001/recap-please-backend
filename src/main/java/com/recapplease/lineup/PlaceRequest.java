@@ -7,10 +7,11 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-/** A place created or edited on the map in /admin (M1). Hours are "HH:mm" or both empty. */
+/** A place created or edited on the map in /admin (M1). Hours are "HH:mm" or both empty. front: null keeps the one it has, [] removes it. */
 public record PlaceRequest(
         @NotBlank @Size(max = 255) String name,
         @NotNull StageType type,
@@ -22,13 +23,19 @@ public record PlaceRequest(
         @Min(0) @Max(MAX_TOKENS) Integer tokens,
         String opensAt,
         String closesAt,
-        Boolean active) {
+        Boolean active,
+        List<List<Double>> front) {
 
     /** Smaller than a booth is GPS noise; bigger than a field covers the whole festival. */
     static final int MIN_RADIUS = 10;
     static final int MAX_RADIUS = 500;
     /** More than this for one check-in would make every other activation pointless. */
     static final int MAX_TOKENS = 1000;
+
+    public PlaceRequest(String name, StageType type, Double lat, Double lng, Integer radiusMeters, String sponsor,
+            String description, Integer tokens, String opensAt, String closesAt, Boolean active) {
+        this(name, type, lat, lng, radiusMeters, sponsor, description, tokens, opensAt, closesAt, active, null);
+    }
 
     LocalTime opensAtTime() {
         return time(opensAt, "opensAt");
@@ -50,6 +57,12 @@ public record PlaceRequest(
         }
         if (type == StageType.STAGE && tokens != null && tokens > 0) {
             throw bad("Stages don't give tokens: make it an activation");
+        }
+        if (front != null && !front.isEmpty()) {
+            String problem = type != StageType.STAGE ? "only stages have a front" : FrontArea.problem(front, lat, lng);
+            if (problem != null) {
+                throw bad(problem);
+            }
         }
     }
 

@@ -2,6 +2,7 @@ package com.recapplease.map;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Arrays;
 import java.util.List;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.core.io.ClassPathResource;
@@ -23,20 +24,42 @@ class Maps implements SmartInitializingSingleton {
     /** Three points this close to a line can't place anything: the triangle must cover a bit of the map. */
     static final double MIN_TRIANGLE_SHARE = 0.01;
 
+    /**
+     * Spots of the shipped map found on OpenStreetMap too (© OpenStreetMap contributors): the two entrances and the
+     * corners of the paths. The map is illustrated: each is 4 to 21 m off the fitted position.
+     */
+    static final List<CalibrationPoint> SHIPPED_CALIBRATION = List.of(
+            new CalibrationPoint(43, 90, 43.96684, 28.64106),
+            new CalibrationPoint(225, 302, 43.96551, 28.64159),
+            new CalibrationPoint(255, 487, 43.96456, 28.64137),
+            new CalibrationPoint(515, 525, 43.96393, 28.64307),
+            new CalibrationPoint(515, 170, 43.96559, 28.64387),
+            new CalibrationPoint(870, 525, 43.96333, 28.64535),
+            new CalibrationPoint(990, 790, 43.96181, 28.64573),
+            new CalibrationPoint(450, 598, 43.96356, 28.64280));
+
     private final FestivalMapRepository maps;
 
     Maps(FestivalMapRepository maps) {
         this.maps = maps;
     }
 
-    /** An empty database gets the map shipped in resources, not calibrated yet. */
+    /** An empty database gets the map shipped in resources, calibrated. So does one that has it uncalibrated. */
     @Override
     public void afterSingletonsInstantiated() {
-        if (maps.count() > 0) {
+        FestivalMap map = maps.findById(FestivalMap.ID).orElse(null);
+        if (map != null && !map.calibration().isEmpty()) {
             return;
         }
         try {
-            maps.save(new FestivalMap(MapImage.of(new ClassPathResource("data/map.jpg").getContentAsByteArray())));
+            byte[] shipped = new ClassPathResource("data/map.jpg").getContentAsByteArray();
+            if (map == null) {
+                map = new FestivalMap(MapImage.of(shipped));
+            } else if (!Arrays.equals(map.getImage(), shipped)) {
+                return;
+            }
+            map.setCalibration(SHIPPED_CALIBRATION);
+            maps.save(map);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

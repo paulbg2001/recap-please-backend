@@ -19,6 +19,8 @@ interface RecapRepository extends JpaRepository<SavedRecap, String> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<SavedRecap> findLockedById(String id);
 
+    boolean existsByAccountId(String accountId);
+
     boolean existsByIdAndSimulatedTrue(String id);
 
     @Modifying

@@ -3,6 +3,7 @@ package com.recapplease.recap;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.security.Principal;
 import org.springframework.http.HttpStatus;
@@ -58,6 +59,16 @@ class RecapController {
     @GetMapping("/{id}/twin")
     Twins.Search twin(@PathVariable String id, Principal user) {
         return recaps.twin(id, user.getName());
+    }
+
+    record WaveRequest(@NotBlank String anonId) {
+    }
+
+    /** Says hi to the twin, who sees it on their next visit. */
+    @PostMapping("/{id}/twin/wave")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void wave(@PathVariable String id, @RequestBody @Valid WaveRequest request, Principal user) {
+        recaps.wave(id, user.getName(), request.anonId());
     }
 
     /** The saved JSON as it is. */

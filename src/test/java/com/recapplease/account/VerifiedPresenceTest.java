@@ -27,7 +27,7 @@ class VerifiedPresenceTest {
     static final String PHOTOS = """
             {"id":"n3","takenAt":"2026-07-11T01:30:00"},
             {"id":"n4","takenAt":"2026-07-11T22:00:00"},
-            {"id":"n4-gps","takenAt":"2026-07-12T00:30:00","lat":43.9505,"lng":28.6365},
+            {"id":"n4-gps","takenAt":"2026-07-12T00:30:00","lat":43.96402,"lng":28.64134},
             {"id":"n5","takenAt":"2026-07-12T21:00:00"},
             {"id":"no-time","takenAt":null}""";
 

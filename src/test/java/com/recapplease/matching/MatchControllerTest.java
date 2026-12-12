@@ -32,7 +32,7 @@ class MatchControllerTest {
         // 22:30 in Bucharest, sent by a phone on London time
         match("""
                 {"photos":[
-                  {"id":"p1","takenAt":"2026-07-08T20:30:00","offset":"+01:00","lat":43.9484,"lng":28.6386},
+                  {"id":"p1","takenAt":"2026-07-08T20:30:00","offset":"+01:00","lat":43.96343,"lng":28.64338},
                   {"id":"p2","takenAt":null}]}""")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.photos[0].photoId").value("p1"))

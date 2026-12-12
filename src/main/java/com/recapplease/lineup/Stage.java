@@ -7,6 +7,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import java.time.LocalTime;
+import java.util.List;
 import org.hibernate.annotations.ColumnDefault;
 
 /** A place on the festival map: a stage, a sponsor zone or an activation (M1). */
@@ -43,6 +44,9 @@ public class Stage {
     @Column(nullable = false)
     @ColumnDefault("true")
     private boolean active = true;
+    /** See {@link FrontArea}; null until the organizer draws it. */
+    @Column(length = 600)
+    private String front;
 
     protected Stage() {
     }
@@ -62,6 +66,14 @@ public class Stage {
 
     /** Everything an organizer edits on the map. */
     public void update(PlaceRequest place) {
+        if (place.type() != StageType.STAGE || place.front() != null && place.front().isEmpty()) {
+            this.front = null;
+        } else if (place.front() != null) {
+            this.front = FrontArea.text(place.front());
+        } else if (front != null) {
+            // An editor that doesn't know about the area: it goes along with its stage
+            this.front = FrontArea.text(FrontArea.moved(getFront(), place.lat() - lat, place.lng() - lng));
+        }
         this.name = place.name().strip();
         this.type = place.type();
         this.lat = place.lat();
@@ -84,6 +96,10 @@ public class Stage {
         this.active = active;
     }
 
+    void setFront(List<List<Double>> corners) {
+        this.front = FrontArea.text(corners);
+    }
+
     private static String blankToNull(String text) {
         return text == null || text.isBlank() ? null : text.strip();
     }
@@ -100,4 +116,5 @@ public class Stage {
     public LocalTime getOpensAt() { return opensAt; }
     public LocalTime getClosesAt() { return closesAt; }
     public boolean isActive() { return active; }
+    public List<List<Double>> getFront() { return front == null ? null : FrontArea.parse(front); }
 }

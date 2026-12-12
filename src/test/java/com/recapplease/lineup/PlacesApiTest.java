@@ -126,6 +126,26 @@ class PlacesApiTest {
     }
 
     @Test
+    void theFrontOfAStageIsKeptMovedAndRemoved() throws Exception {
+        String stage = """
+                {"name":"Main Stage","type":"STAGE","lat":%s,"lng":28.6413,"radiusMeters":100%s}""";
+        String front = ",\"front\":[[43.9640,28.6410],[43.9640,28.6416],[43.9638,28.6413]]";
+        long id = idOf("Main Stage");
+        update(id, stage.formatted("43.9640", front)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.front[1][1]").value(28.6416));
+
+        // The map editor doesn't send it: the area moves with its stage
+        update(id, stage.formatted("43.9650", "")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.front[2][0]").value(org.hamcrest.Matchers.closeTo(43.9648, 1e-9)));
+        mvc.perform(get("/api/stages").with(fan())).andExpect(jsonPath("$[0].front.length()").value(3));
+
+        update(id, stage.formatted("43.9650", ",\"front\":[[43.9,28.6],[43.9,28.7],[43.8,28.6]]")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("front is too far from the stage"));
+        update(id, stage.formatted("43.9650", ",\"front\":[[43.965,28.6413],[null,28.6],[43.965]]")).andExpect(status().isBadRequest());
+        update(id, stage.formatted("43.9650", ",\"front\":[]")).andExpect(status().isOk()).andExpect(jsonPath("$.front").doesNotExist());
+    }
+
+    @Test
     void onlyTheOrganizerEditsPlaces() throws Exception {
         mvc.perform(post("/api/admin/places").with(fan()).contentType(MediaType.APPLICATION_JSON).content(WHEEL))
                 .andExpect(status().isForbidden());
@@ -136,6 +156,9 @@ class PlacesApiTest {
     void theCsvExportImportsBackToTheSamePlaces() throws Exception {
         // A comma and quotes in a value must survive the CSV
         create(WHEEL.replace("Snap the sea from the top", "Snap the sea, from \\\"the top\\\"")).andExpect(status().isCreated());
+        update(idOf("Main Stage"), """
+                {"name":"Main Stage","type":"STAGE","lat":43.964,"lng":28.6413,"radiusMeters":100,
+                 "front":[[43.9640,28.6410],[43.9640,28.6416],[43.9638,28.6413]]}""").andExpect(status().isOk());
         String before = placesWithoutIds();
 
         String csv = mvc.perform(get("/api/admin/places/export.csv").with(organizer()))
