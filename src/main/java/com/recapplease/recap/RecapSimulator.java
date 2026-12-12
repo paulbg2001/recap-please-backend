@@ -1,5 +1,6 @@
 package com.recapplease.recap;
 
+import com.recapplease.checkin.CheckinSimulator;
 import com.recapplease.lineup.FestivalProperties;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
@@ -26,10 +27,12 @@ public class RecapSimulator {
     private final RecapImageRepository recapImages;
     private final FestivalProperties festival;
     private final EntityManager entityManager;
+    private final CheckinSimulator checkins;
 
     RecapSimulator(RecapService service, RecapRepository recaps, RecapConcertRepository recapConcerts,
             RecapPresenceRepository recapPresences, RecapEventRepository recapEvents,
-            RecapImageRepository recapImages, FestivalProperties festival, EntityManager entityManager) {
+            RecapImageRepository recapImages, FestivalProperties festival, EntityManager entityManager,
+            CheckinSimulator checkins) {
         this.service = service;
         this.recaps = recaps;
         this.recapConcerts = recapConcerts;
@@ -38,6 +41,7 @@ public class RecapSimulator {
         this.recapImages = recapImages;
         this.festival = festival;
         this.entityManager = entityManager;
+        this.checkins = checkins;
     }
 
     /** All fans or none. The same seed and program give the same recaps and events. */
@@ -69,6 +73,7 @@ public class RecapSimulator {
             entityManager.flush();
             entityManager.clear();
         }
+        checkins.simulate(fans, seed);
         return fans;
     }
 
@@ -79,6 +84,7 @@ public class RecapSimulator {
         recapPresences.deleteSimulated();
         recapEvents.deleteSimulated();
         recapImages.deleteSimulated();
+        checkins.deleteSimulated();
         return recaps.deleteSimulated();
     }
 

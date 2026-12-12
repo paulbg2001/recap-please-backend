@@ -53,6 +53,18 @@ class StatsService {
                 queries.presences(musicStages.stream().map(Stage::getId).toList()));
     }
 
+    /** Every place that gives tokens or has given some, in map order. */
+    List<ActivationStat> activations() {
+        Map<Long, List<ActivationStat.Visit>> visits = queries.visits().stream()
+                .collect(Collectors.groupingBy(ActivationStat.Visit::placeId));
+        return stages.findAll(Sort.by("id")).stream()
+                .filter(s -> s.getType() != StageType.STAGE)
+                .filter(s -> visits.containsKey(s.getId()) || s.getTokens() != null && s.getTokens() > 0)
+                .map(s -> ActivationStat.of(s.getId(), s.getName(), s.getSponsor(),
+                        visits.getOrDefault(s.getId(), List.of())))
+                .toList();
+    }
+
     Reach reach() {
         Map<RecapEventType, Long> events = queries.events().stream()
                 .collect(Collectors.toMap(EventCount::type, EventCount::count));

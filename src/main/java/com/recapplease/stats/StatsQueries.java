@@ -38,6 +38,12 @@ class StatsQueries {
                 .setParameter("stageIds", stageIds).getResultList();
     }
 
+    /** Check-ins are not tied to a recap, so they have no shareStats to check. */
+    List<ActivationStat.Visit> visits() {
+        return entityManager.createQuery("select c.placeId, c.walletId, c.tokens, c.at from Checkin c",
+                ActivationStat.Visit.class).getResultList();
+    }
+
     long recaps() {
         return entityManager.createQuery("select count(r) from SavedRecap r where r.shareStats = true", Long.class)
                 .getSingleResult();

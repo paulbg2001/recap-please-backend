@@ -68,6 +68,8 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/diagnostics").hasRole(fan)
                         .requestMatchers(HttpMethod.GET, "/api/stages", "/api/lineup", "/api/map").hasAnyRole(fan, organizer)
                         .requestMatchers("/api/match", "/api/recaps", "/api/recaps/**").hasRole(fan)
+                        .requestMatchers(HttpMethod.POST, "/api/checkins").hasRole(fan)
+                        .requestMatchers(HttpMethod.GET, "/api/wallets/*").hasRole(fan)
                         // A new route stays closed until it is listed above
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors
