@@ -2,12 +2,14 @@ package com.recapplease.vote;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.security.Principal;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -54,5 +56,19 @@ class VoteController {
     @GetMapping("/api/admin/stats/votes")
     List<ArtistVotes> results() {
         return votes.results();
+    }
+
+    record CandidatesRequest(@NotNull List<VoteOptions.Candidate> candidates) {
+    }
+
+    /** Who fans are offered to vote for (/admin, Fans). */
+    @GetMapping("/api/admin/vote/candidates")
+    VoteOptions.Candidates candidates() {
+        return options.candidates();
+    }
+
+    @PutMapping("/api/admin/vote/candidates")
+    VoteOptions.Candidates saveCandidates(@RequestBody @Valid CandidatesRequest request) {
+        return options.replace(request.candidates());
     }
 }

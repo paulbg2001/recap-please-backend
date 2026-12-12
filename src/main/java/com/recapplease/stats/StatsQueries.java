@@ -62,6 +62,12 @@ class StatsQueries {
                 .getSingleResult();
     }
 
+    /** Priority codes used at the ticket shop. A count, so nothing about anyone. */
+    long usedPriorityCodes() {
+        return entityManager.createQuery("select count(p) from PriorityCode p where p.usedAt is not null", Long.class)
+                .getSingleResult();
+    }
+
     List<EventCount> events() {
         return entityManager.createQuery("""
                 select e.type, count(e)

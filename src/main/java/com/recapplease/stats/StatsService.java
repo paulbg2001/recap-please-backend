@@ -90,7 +90,7 @@ class StatsService {
                 events.getOrDefault(RecapEventType.TICKETS_CLICK, 0L),
                 shares * viewsPerShare,
                 events.getOrDefault(RecapEventType.PRESALE_SHOWN, 0L),
-                0, // Presale codes come with N1
+                queries.usedPriorityCodes(),
                 events.getOrDefault(RecapEventType.AFTERMOVIE_OPT_IN, 0L));
     }
 

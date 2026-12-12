@@ -29,9 +29,55 @@ class VoteApiTest {
     @Autowired
     VoteRepository votes;
 
+    @Autowired
+    VoteCandidateRepository candidates;
+
     @BeforeEach
     void noVotes() {
         votes.deleteAll();
+        candidates.deleteAll();
+    }
+
+    @Test
+    void untilTheOrganizerSavesAList_ourOwnIsShownTurnedAround() throws Exception {
+        mvc.perform(get("/api/admin/vote/candidates").with(organizer())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaults").value(true))
+                .andExpect(jsonPath("$.candidates[?(@.name == 'Ken Carson')].relatedTo[*]")
+                        .value(org.hamcrest.Matchers.containsInAnyOrder("Playboi Carti", "Yeat")));
+    }
+
+    @Test
+    void theOrganizersListDecidesTheOptions() throws Exception {
+        saveCandidates("""
+                {"candidates":[
+                  {"name":"Travis Scott","relatedTo":["Don Toliver","Sheck Wes"]},
+                  {"name":" Central   Cee ","relatedTo":["Yeat"]},
+                  {"name":"Yeat","relatedTo":[]},
+                  {"name":"Rosalía","relatedTo":[]},
+                  {"name":"Tems","relatedTo":["Tyla"]}]}""").andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaults").value(false))
+                .andExpect(jsonPath("$.candidates[1].name").value("Central Cee"));
+
+        // Related to what the fan saw first, then to the rest of the lineup, then the others; never someone in the lineup
+        mvc.perform(get("/api/votes/options?artist=Yeat").with(fan()))
+                .andExpect(jsonPath("$[*].name").value(org.hamcrest.Matchers.contains("Central Cee", "Travis Scott", "Tems", "Rosalía")));
+
+        // An empty list: our own again
+        saveCandidates("{\"candidates\":[]}").andExpect(jsonPath("$.defaults").value(true));
+        mvc.perform(get("/api/votes/options?artist=Yeat").with(fan())).andExpect(jsonPath("$[0].name").value("Ken Carson"));
+    }
+
+    @Test
+    void aListWithoutNamesOrWithTwinsIsRefused() throws Exception {
+        saveCandidates("{\"candidates\":[{\"name\":\" \",\"relatedTo\":[]}]}").andExpect(status().isBadRequest());
+        saveCandidates("{\"candidates\":[{\"name\":\"Tems\",\"relatedTo\":[]},{\"name\":\"TEMS\",\"relatedTo\":[]}]}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("TEMS is on the list twice"));
+        mvc.perform(get("/api/admin/vote/candidates").with(fan())).andExpect(status().isForbidden());
+    }
+
+    private ResultActions saveCandidates(String json) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/admin/vote/candidates")
+                .with(organizer()).contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     @Test

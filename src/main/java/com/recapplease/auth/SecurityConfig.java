@@ -69,7 +69,7 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/diagnostics").hasRole(organizer)
                         .requestMatchers(HttpMethod.POST, "/api/diagnostics").hasRole(fan)
                         .requestMatchers(HttpMethod.GET, "/api/stages", "/api/lineup", "/api/setlists", "/api/map", "/api/stats/personas",
-                                "/api/raffle")
+                                "/api/raffle", "/api/recap/settings")
                         .hasAnyRole(fan, organizer)
                         .requestMatchers("/api/match", "/api/recaps", "/api/recaps/**").hasRole(fan)
                         .requestMatchers(HttpMethod.POST, "/api/checkins").hasRole(fan)

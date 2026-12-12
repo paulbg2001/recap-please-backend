@@ -3,13 +3,14 @@ package com.recapplease.priority;
 import com.recapplease.account.DemoAccounts;
 import com.recapplease.lineup.FestivalProperties;
 import com.recapplease.recap.RecapService;
+import com.recapplease.settings.RecapSettingsService;
+import com.recapplease.settings.RecapSettingsView;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -35,17 +36,17 @@ class PriorityAccess {
     private final RecapService recaps;
     private final FestivalProperties festival;
     private final Clock clock;
-    /** Null until the sale is announced. */
-    private final LocalDateTime salesOpenAt;
+    /** The sale date and the on/off switch, from /admin. */
+    private final RecapSettingsService settings;
     private final SecureRandom random = new SecureRandom();
 
     PriorityAccess(PriorityCodeRepository codes, RecapService recaps, FestivalProperties festival, Clock clock,
-            @Value("${app.tickets-on-sale-at:}") String salesOpenAt) {
+            RecapSettingsService settings) {
         this.codes = codes;
         this.recaps = recaps;
         this.festival = festival;
         this.clock = clock;
-        this.salesOpenAt = salesOpenAt.isBlank() ? null : LocalDateTime.parse(salesOpenAt.strip());
+        this.settings = settings;
     }
 
     /** The account's code, always the same one. */
@@ -93,10 +94,11 @@ class PriorityAccess {
     }
 
     private LocalDateTime sales() {
-        if (salesOpenAt == null) {
+        RecapSettingsView now = settings.current();
+        if (!now.priorityAccess() || now.ticketsOnSaleAt() == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "The ticket sale is not announced yet");
         }
-        return salesOpenAt;
+        return now.ticketsOnSaleAt();
     }
 
     private LocalDateTime now() {
