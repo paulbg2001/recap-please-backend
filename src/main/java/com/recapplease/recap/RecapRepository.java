@@ -19,8 +19,7 @@ interface RecapRepository extends JpaRepository<SavedRecap, String> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<SavedRecap> findLockedById(String id);
 
-    @Query("select r.payload from SavedRecap r where r.accountId = :user order by r.createdAt, r.id")
-    List<String> payloadsOf(String user);
+    List<SavedRecap> findByAccountIdOrderByCreatedAtAscIdAsc(String accountId);
 
     boolean existsByAccountId(String accountId);
 

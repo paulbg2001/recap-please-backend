@@ -326,10 +326,52 @@ class RecapApiTest {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
         assertThat(JsonPath.<Map<String, Object>>read(history, "$[0]").keySet())
-                .containsExactlyInAnyOrder("recapId", "earnedAt", "year", "festival", "persona", "concerts");
+                .containsExactlyInAnyOrder("recapId", "earnedAt", "year", "festival", "persona", "concerts", "card");
         assertThat(JsonPath.<Map<String, Object>>read(history, "$[0].concerts[0]").keySet())
                 .containsExactlyInAnyOrder("artist", "stage", "startsAt", "minutes");
         assertThat(history).doesNotContain("IMG_", "photo", "43.96", "28.64", "T00:40");
+    }
+
+    static final String CARD = """
+            {"name":"Electric Wolf","animal":"Wolf","from":"Late night 60% + Headliners 40%","nickname":0,
+            "stats":[{"key":"lateNight","label":"Late night","value":60,"text":"60%"},
+                     {"key":"headliners","label":"Headliners","value":40,"text":"40%"}],
+            "rank":null,"raw":{"lateNight":0.6,"headliners":0.4}}""";
+
+    @Test
+    void theCardOfTheRecapIsKeptForItsOwner() throws Exception {
+        String id = idOf(create(body(PHOTOS, "", false)).andReturn().getResponse().getContentAsString());
+        history(fan()).andExpect(jsonPath("$[0].card").value(nullValue()));
+
+        card(id, CARD, fan()).andExpect(status().isNoContent());
+        String rerolled = CARD.replace("Electric Wolf", "Midnight Lion").replace("\"Wolf\"", "\"Lion\"")
+                .replace("\"nickname\":0", "\"nickname\":1")
+                .replace("\"rank\":null", "\"rank\":{\"tier\":\"Gold\",\"topPercent\":20}");
+        card(id, rerolled, fan()).andExpect(status().isNoContent());
+        update(id, body(PHOTOS, "", false), fan()).andExpect(status().isOk());
+
+        history(fan()).andExpect(jsonPath("$.length()").value(1)).andExpect(content().json("[{\"card\":" + rerolled + "}]"))
+                // What wasn't measured is missing, not null: the phone would draw a null as a stat
+                .andExpect(jsonPath("$[0].card.raw.length()").value(2));
+        // A friend with the link gets the recap, not the card
+        mvc.perform(get("/api/recaps/" + id).with(fan())).andExpect(jsonPath("$.card").doesNotExist());
+    }
+
+    @Test
+    void onlyTheOwnerSendsACardAndOnlyAValidOne() throws Exception {
+        String id = idOf(create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString());
+        sendEvent(id, "SHARE").andExpect(status().isNoContent());
+
+        card(id, CARD, fan("guest-other")).andExpect(status().isNotFound());
+        for (String wrong : List.of(CARD.replace("\"Wolf\"", "\"Cat\""), CARD.replace("\"value\":60", "\"value\":101"),
+                CARD.replace("\"rank\":null", "\"rank\":{\"tier\":\"Best\",\"topPercent\":1}"), CARD.replace("0.6", "1.6"), "{}")) {
+            card(id, wrong, fan()).andExpect(status().isBadRequest());
+        }
+        history(fan()).andExpect(jsonPath("$[0].card").value(nullValue()));
+    }
+
+    private ResultActions card(String id, String card, RequestPostProcessor user) throws Exception {
+        return mvc.perform(put("/api/recaps/" + id + "/card").with(user).contentType(MediaType.APPLICATION_JSON).content(card));
     }
 
     private ResultActions history(RequestPostProcessor user) throws Exception {

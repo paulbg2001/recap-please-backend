@@ -39,6 +39,10 @@ class SavedRecap implements Persistable<String> {
     @Column(nullable = false, length = Length.LONG32)
     private String payload;
 
+    /** The festival ID its owner last saw, as JSON; null until their phone sends it. Survives a new answer: the phone sends the next one. */
+    @Column(length = Length.LONG32)
+    private String card;
+
     /** The subject of the token it was made with: a demo account or a guest. Null when simulated. */
     private String accountId;
 
@@ -81,6 +85,8 @@ class SavedRecap implements Persistable<String> {
     boolean isOwnedBy(String user) { return accountId != null && accountId.equals(user); }
 
     String getPayload() { return payload; }
+    String getCard() { return card; }
+    void setCard(String card) { this.card = card; }
     LocalDateTime getCreatedAt() { return createdAt; }
     boolean isShareStats() { return shareStats; }
     int getSets() { return sets; }

@@ -78,6 +78,12 @@ class RecapController {
         return recaps.history(user.getName());
     }
 
+    @PutMapping("/{id}/card")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void card(@PathVariable String id, @RequestBody @Valid FestivalCard card, Principal user) {
+        recaps.saveCard(id, user.getName(), card);
+    }
+
     /** The saved JSON as it is. */
     @GetMapping(value = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
     String get(@PathVariable String id, Principal user) {
