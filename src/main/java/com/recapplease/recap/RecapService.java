@@ -268,8 +268,15 @@ public class RecapService {
 
     /** Every recap this fan has made, oldest first: their profile, on any device. */
     List<RecapSnapshot> history(String user) {
-        return recaps.payloadsOf(user).stream()
-                .map(payload -> RecapSnapshot.of(json.readValue(payload, Recap.class))).toList();
+        return recaps.findByAccountIdOrderByCreatedAtAscIdAsc(user).stream()
+                .map(saved -> RecapSnapshot.of(json.readValue(saved.getPayload(), Recap.class),
+                        saved.getCard() == null ? null : json.readValue(saved.getCard(), FestivalCard.class)))
+                .toList();
+    }
+
+    /** The festival ID the fan sees in their recap, for their profile. Replaces the previous one. Only for the owner. */
+    void saveCard(String id, String user, FestivalCard card) {
+        transaction.executeWithoutResult(status -> owned(id, user).setCard(json.writeValueAsString(card)));
     }
 
     boolean isMine(String id, String user) {
