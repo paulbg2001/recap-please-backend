@@ -1,5 +1,6 @@
 package com.recapplease.recap;
 
+import com.recapplease.fan.FanProfiles;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Map;
@@ -22,11 +23,16 @@ final class Twins {
     record Match(String account, double overlap, int sharedSets) {
     }
 
-    /** Never says who it is. overlap: 0 to 1. waved: this fan said hi; wavedBack: the other one did. */
-    record Nearest(String anonId, double overlap, int sharedSets, boolean waved, boolean wavedBack) {
+    /**
+     * Never says who it is. overlap: 0 to 1. waved: this fan said hi; wavedBack: the other one did. connected: both did,
+     * or one accepted the other's; only then contact: the other's Instagram or TikTok, null if they gave none.
+     */
+    record Nearest(String anonId, double overlap, int sharedSets, boolean waved, boolean wavedBack, boolean connected,
+            FanProfiles.Contact contact) {
 
-        static Nearest of(Match match, boolean waved, boolean wavedBack) {
-            return new Nearest(Twins.anonId(match.account()), match.overlap(), match.sharedSets(), waved, wavedBack);
+        static Nearest of(Match match, boolean waved, boolean wavedBack, boolean connected, FanProfiles.Contact contact) {
+            return new Nearest(Twins.anonId(match.account()), match.overlap(), match.sharedSets(), waved, wavedBack,
+                    connected, connected ? contact : null);
         }
     }
 

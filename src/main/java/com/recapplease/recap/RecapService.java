@@ -2,6 +2,7 @@ package com.recapplease.recap;
 
 import com.recapplease.account.DemoAccount;
 import com.recapplease.account.DemoAccounts;
+import com.recapplease.fan.FanProfiles;
 import com.recapplease.lineup.FestivalProperties;
 import com.recapplease.lineup.Slot;
 import com.recapplease.lineup.SlotRepository;
@@ -26,6 +27,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -59,6 +61,7 @@ public class RecapService {
     private final RecapImageRepository recapImages;
     private final RecapStatsRepository recapStats;
     private final TwinWaveRepository waves;
+    private final FanProfiles fans;
     private final RecapIds ids;
     private final FestivalProperties festival;
     private final RecapCalculator calculator;
@@ -68,7 +71,7 @@ public class RecapService {
     RecapService(SlotRepository slots, StageRepository stages, RecapRepository recaps,
             RecapConcertRepository recapConcerts, RecapPresenceRepository recapPresences,
             RecapEventRepository recapEvents, RecapImageRepository recapImages,
-            RecapStatsRepository recapStats, TwinWaveRepository waves, RecapIds ids,
+            RecapStatsRepository recapStats, TwinWaveRepository waves, FanProfiles fans, RecapIds ids,
             FestivalProperties festival, JsonMapper json, TransactionTemplate transaction) {
         this.slots = slots;
         this.stages = stages;
@@ -79,6 +82,7 @@ public class RecapService {
         this.recapImages = recapImages;
         this.recapStats = recapStats;
         this.waves = waves;
+        this.fans = fans;
         this.ids = ids;
         this.festival = festival;
         this.calculator = new RecapCalculator(festival);
@@ -147,12 +151,21 @@ public class RecapService {
         }
         Map<String, Set<Long>> others = setsOfOthers(user);
         Twins.Match match = Twins.find(recapConcerts.slotsOf(id), others);
-        Twins.Nearest nearest = match == null ? null : Twins.Nearest.of(match,
-                waves.existsByFromFanAndToFan(user, match.account()), waves.existsByFromFanAndToFan(match.account(), user));
+        Twins.Nearest nearest = null;
+        if (match != null) {
+            Optional<TwinWave> mine = waves.findByFromFanAndToFan(user, match.account());
+            Optional<TwinWave> theirs = waves.findByFromFanAndToFan(match.account(), user);
+            boolean connected = Stream.of(mine, theirs).flatMap(Optional::stream).anyMatch(w -> w.getStatus() == TwinWave.Status.ACCEPTED);
+            nearest = Twins.Nearest.of(match, mine.isPresent(), theirs.isPresent(), connected,
+                    connected ? fans.contact(match.account()) : null);
+        }
         return new Twins.Search(others.size(), nearest, waves.countByToFan(user));
     }
 
-    /** Says hi to the nearest fan, once. anonId: the one this fan saw, because by now somebody else may be nearer. */
+    /**
+     * Says hi to the nearest fan, once: they are asked whether to say hi back. anonId: the one this fan saw, because by
+     * now somebody else may be nearer. If they had already said hi to this fan, this is the yes: both are connected.
+     */
     void wave(String id, String user, String anonId) {
         Twins.Match match = sharesStats(id, user) ? Twins.find(recapConcerts.slotsOf(id), setsOfOthers(user)) : null;
         if (match == null || !Twins.anonId(match.account()).equals(anonId)) {
@@ -161,8 +174,17 @@ public class RecapService {
         if (waves.existsByFromFanAndToFan(user, match.account())) {
             return;
         }
+        LocalDateTime now = LocalDateTime.now(festival.zone());
+        TwinWave wave = new TwinWave(user, match.account(), now, match.sharedSets());
+        transaction.executeWithoutResult(status -> waves.findByFromFanAndToFan(match.account(), user).ifPresent(theirs -> {
+            if (theirs.getStatus() != TwinWave.Status.DECLINED) {
+                theirs.answer(true, now);
+                waves.save(theirs);
+                wave.answer(true, now);
+            }
+        }));
         try {
-            waves.saveAndFlush(new TwinWave(user, match.account(), LocalDateTime.now(festival.zone())));
+            waves.saveAndFlush(wave);
         } catch (DataIntegrityViolationException e) {
             // Two taps at once: the wave is there
         }

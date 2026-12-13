@@ -71,6 +71,7 @@ class RecapApiTest {
     @BeforeEach
     void cleanStart() throws IOException {
         TABLES.forEach(table -> jdbc.update("delete from " + table));
+        jdbc.update("delete from fan_profile");
         String stages = new ClassPathResource("data/stages.csv").getContentAsString(StandardCharsets.UTF_8)
                 + "Lounge,SPONSOR_ZONE,43.96343,28.64338,100,Acme\n";
         importer.replace(stages.getBytes(StandardCharsets.UTF_8),
@@ -418,6 +419,72 @@ class RecapApiTest {
                 .andExpect(jsonPath("$.nearest.wavedBack").value(true))
                 .andReturn().getResponse().getContentAsString();
         assertThat(seen).doesNotContain("guest-test", mine);
+    }
+
+    @Test
+    void whenTheTwinSaysYesBothSeeWhereToFindEachOther() throws Exception {
+        profile(fan(), "{\"instagram\":\"@Me.Here\"}");
+        profile(fan("guest-twin"), "{\"tiktok\":\"twin_tok\"}");
+        String mine = idOf(create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString());
+        String theirs = idOf(createAs("guest-twin", body(PHOTOS, "", true)));
+        wave(mine, fan(), anonIdOf(mine, fan())).andExpect(status().isNoContent());
+
+        // Asked, not told
+        twin(mine, fan()).andExpect(jsonPath("$.nearest.connected").value(false)).andExpect(jsonPath("$.nearest.contact").value(nullValue()));
+        String inbox = inbox(fan("guest-twin")).andExpect(jsonPath("$.requests.length()").value(1))
+                .andExpect(jsonPath("$.connections.length()").value(0)).andReturn().getResponse().getContentAsString();
+        assertThat(inbox).doesNotContain("guest-test", "me.here");
+
+        Integer id = JsonPath.read(inbox, "$.requests[0].id");
+        answer(fan(), id, true).andExpect(status().isNotFound());   // not theirs to answer
+        answer(fan("guest-twin"), id, true).andExpect(status().isOk())
+                .andExpect(jsonPath("$.requests.length()").value(0))
+                .andExpect(jsonPath("$.connections[0].contact.instagram").value("me.here"));
+        twin(mine, fan()).andExpect(jsonPath("$.nearest.connected").value(true))
+                .andExpect(jsonPath("$.nearest.contact.tiktok").value("twin_tok"))
+                .andExpect(jsonPath("$.nearest.contact.instagram").value(nullValue()));
+        twin(theirs, fan("guest-twin")).andExpect(jsonPath("$.nearest.contact.instagram").value("me.here"));
+    }
+
+    @Test
+    void wavingBackIsAYesAndANoStaysPrivate() throws Exception {
+        String mine = idOf(create(body(PHOTOS, "", true)).andReturn().getResponse().getContentAsString());
+        String theirs = idOf(createAs("guest-twin", body(PHOTOS, "", true)));
+        wave(mine, fan(), anonIdOf(mine, fan())).andExpect(status().isNoContent());
+        wave(theirs, fan("guest-twin"), anonIdOf(theirs, fan("guest-twin"))).andExpect(status().isNoContent());
+        twin(mine, fan()).andExpect(jsonPath("$.nearest.connected").value(true));
+        inbox(fan()).andExpect(jsonPath("$.requests.length()").value(0)).andExpect(jsonPath("$.connections.length()").value(1));
+
+        String third = idOf(createAs("guest-third", body(PHOTOS, "", true)));
+        wave(third, fan("guest-third"), anonIdOf(third, fan("guest-third"))).andExpect(status().isNoContent());
+        String asked = inbox(fan()).andReturn().getResponse().getContentAsString();
+        if (JsonPath.<Integer>read(asked, "$.requests.length()") == 0) {
+            asked = inbox(fan("guest-twin")).andReturn().getResponse().getContentAsString();
+            answer(fan("guest-twin"), JsonPath.read(asked, "$.requests[0].id"), false).andExpect(jsonPath("$.requests.length()").value(0))
+                    .andExpect(jsonPath("$.connections.length()").value(1));
+        } else {
+            answer(fan(), JsonPath.read(asked, "$.requests[0].id"), false).andExpect(jsonPath("$.requests.length()").value(0))
+                    .andExpect(jsonPath("$.connections.length()").value(1));
+        }
+        twin(third, fan("guest-third")).andExpect(jsonPath("$.nearest.connected").value(false));
+    }
+
+    private String anonIdOf(String id, RequestPostProcessor user) throws Exception {
+        return JsonPath.read(twin(id, user).andReturn().getResponse().getContentAsString(), "$.nearest.anonId");
+    }
+
+    private ResultActions inbox(RequestPostProcessor user) throws Exception {
+        return mvc.perform(get("/api/twins/inbox").with(user));
+    }
+
+    private ResultActions answer(RequestPostProcessor user, Integer id, boolean accept) throws Exception {
+        return mvc.perform(post("/api/twins/inbox/" + id).with(user).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"accept\":" + accept + "}"));
+    }
+
+    private void profile(RequestPostProcessor user, String json) throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/profile/me").with(user)
+                .contentType(MediaType.APPLICATION_JSON).content(json)).andExpect(status().isOk());
     }
 
     private ResultActions wave(String id, RequestPostProcessor user, String anonId) throws Exception {
